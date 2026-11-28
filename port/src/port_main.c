@@ -13,6 +13,7 @@ int port_skip_logos(void) {
 #ifdef PORT_VITA
 #include <psp2/kernel/threadmgr.h>
 #include <psp2/power.h>
+#include <psp2/kernel/processmgr.h>
 /* newlib heap for the game (GameCube had 24 MB; the port also keeps decoded
  * textures and translated-code stacks in main RAM). vitaGL uses CDRAM. */
 int _newlib_heap_size_user = 128 * 1024 * 1024;
@@ -84,6 +85,30 @@ int port_skip_intro(void) {
 const unsigned char port_vita_text_pad[PORT_VITA_TEXT_PAD] = {1};
 #endif
 
+#ifdef PORT_VITA
+/* The ARM clock really running: a subs/bne pair is one cycle per iteration
+ * on the Cortex-A9, so iterations per microsecond = MHz. Clock plug-ins can
+ * run the core at 500 MHz while the system keeps reporting 444 (from the
+ * Galaxy port). Best of three laps of 1 M iterations (~6 ms in all). */
+static unsigned arm_mhz_measure(void) {
+    unsigned best = 0;
+    int lap;
+    for (lap = 0; lap < 3; lap++) {
+        unsigned n = 1000000;
+        SceUInt64 t0 = sceKernelGetProcessTimeWide(), t1;
+        __asm__ volatile("1: subs %0, %0, #1\n\tbne 1b" : "+r"(n) : : "cc");
+        t1 = sceKernelGetProcessTimeWide();
+        if (t1 > t0) {
+            unsigned mhz = (unsigned)((1000000ull + (t1 - t0) / 2) / (t1 - t0));
+            if (mhz > best) best = mhz;
+        }
+    }
+    return best;
+}
+static unsigned g_arm_mhz_before;
+static int g_arm_rc, g_arm_rc2;
+#endif
+
 int main(int argc, char **argv) {
 #ifdef PORT_VITA
     (void)*(volatile const unsigned char *)port_vita_text_pad;
@@ -101,8 +126,21 @@ int main(int argc, char **argv) {
         }
     }
     env_file_load();
-    /* run at the highest standard clocks (default ARM clock is 333 MHz) */
-    scePowerSetArmClockFrequency(444);
+    /* run at the highest clocks we are given (default ARM clock is 333 MHz):
+     * the CPU asks for 500 MHz (granted where a clock plug-in allows it, as
+     * the Galaxy port does), 444 if that is refused; a CPU already above
+     * 470 MHz (a plug-in profile) is left alone. CWOC_ARMCLK=<MHz>: ask for
+     * exactly that (444 = the old request). */
+    {
+        const char *e = getenv("CWOC_ARMCLK");
+        int want = e && e[0] ? atoi(e) : 500;
+        g_arm_mhz_before = arm_mhz_measure();
+        if (e && e[0]) g_arm_rc = scePowerSetArmClockFrequency(want);
+        else if (g_arm_mhz_before < 470) {
+            g_arm_rc = scePowerSetArmClockFrequency(500);
+            if (g_arm_rc < 0) g_arm_rc2 = scePowerSetArmClockFrequency(444);
+        }
+    }
     scePowerSetBusClockFrequency(222);
     scePowerSetGpuClockFrequency(222);
     scePowerSetGpuXbarClockFrequency(166);
@@ -111,6 +149,10 @@ int main(int argc, char **argv) {
     port_log("Crash WOC native port starting");
 #ifdef PORT_VITA
     env_file_log();
+    port_log("clocks: ARM measured %u MHz at start, asked (rc 0x%08x, 444 fallback rc 0x%08x), now measures %u MHz "
+             "(system reports %d); bus %d, GPU %d, xbar %d", g_arm_mhz_before, (unsigned)g_arm_rc, (unsigned)g_arm_rc2,
+             arm_mhz_measure(), scePowerGetArmClockFrequency(), scePowerGetBusClockFrequency(),
+             scePowerGetGpuClockFrequency(), scePowerGetGpuXbarClockFrequency());
 #endif
     {
         extern void port_splash_show(void);
