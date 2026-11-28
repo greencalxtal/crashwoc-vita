@@ -3775,7 +3775,7 @@ index 61054f6..f1dd8ec 100644
      memset(&light[id],0,100);
      NuMtxSetIdentity((struct Mtx *)&light[id].light.mtx);
 diff --git a/src/nu3dx/numtl.c b/src/nu3dx/numtl.c
-index 9685b8c..b80e635 100644
+index 9685b8c..b2ead29 100644
 --- a/src/nu3dx/numtl.c
 +++ b/src/nu3dx/numtl.c
 @@ -200,6 +200,9 @@ struct numtl_s * NuMtlRead(s32 fh) {
@@ -3788,7 +3788,7 @@ index 9685b8c..b80e635 100644
    return mtl;
  }
  
-@@ -457,11 +460,36 @@ LAB_800b3394:
+@@ -457,42 +460,99 @@ LAB_800b3394:
    return;
  }
  
@@ -3797,6 +3797,11 @@ index 9685b8c..b80e635 100644
 +void port_msub_end(int k);
 +#define MSUB_B(k, r) port_msub_begin(k, r)
 +#define MSUB_E(k) port_msub_end(k)
++/* PORT diagnostics: CWOC_MTLPASS=1 logs ms/frame of each sub-pass of NuMtlRender */
++extern unsigned long long port_prof_now(void);
++static unsigned long long mp_t[13], mp_last; static unsigned mp_calls, mp_f0;
++static int mp_on = -1, mp_frames;
++#define MP(i, call) do { unsigned long long _t = mp_on ? port_prof_now() : 0; call; if (mp_on) mp_t[i] += port_prof_now() - _t; } while (0)
 +#else
 +#define MSUB_B(k, r)
 +#define MSUB_E(k)
@@ -3805,7 +3810,8 @@ index 9685b8c..b80e635 100644
  void NuMtlRender(void) {
 +#ifdef PORT
 +  extern void port_gx_rec_all(int on);
-+  port_gx_rec_all(1); /* the whole pass recorded for the GX thread */
++  unsigned long long mp_w0 = mp_on ? port_prof_now() : 0;
++  MP(10, port_gx_rec_all(1)); /* the whole pass recorded for the GX thread */
 +  {
 +    extern unsigned port_otskip_hit, port_otskip_n;
 +    static unsigned calls;
@@ -3817,53 +3823,82 @@ index 9685b8c..b80e635 100644
 +  }
 +#endif
    DBTimerStart(0x13);
+-  NuMtlRender3d();
 +  MSUB_B(0, 1);
-   NuMtlRender3d();
++  MP(0, NuMtlRender3d());
 +  MSUB_E(0);
    DBTimerEnd(0x13);
 +  MSUB_B(6, 1);
    DBTimerStart(0x12);
    DBTimerEnd(0x12);
    DBTimerStart(0x11);
-@@ -469,9 +497,13 @@ void NuMtlRender(void) {
+   DBTimerEnd(0x11);
    DBTimerStart(0x10);
-   NuMtlRenderDynamic2d3d();
+-  NuMtlRenderDynamic2d3d();
++  MP(1, NuMtlRenderDynamic2d3d());
    DBTimerEnd(0x10);
 +  MSUB_E(6);
 +  MSUB_B(5, 1);
    DBTimerStart(0xf);
-   NuMtlRenderOT(0,10);
+-  NuMtlRenderOT(0,10);
++  MP(2, NuMtlRenderOT(0,10));
    DBTimerEnd(0xf);
 +  MSUB_E(5);
 +  MSUB_B(6, 1);
    DBTimerStart(0xe);
-   NuMtlRenderFaceOn();
+-  NuMtlRenderFaceOn();
++  MP(3, NuMtlRenderFaceOn());
    DBTimerEnd(0xe);
-@@ -484,15 +516,23 @@ void NuMtlRender(void) {
+   DBTimerStart(0xc);
+-  NuMtlRenderSten();
++  MP(4, NuMtlRenderSten());
+   DBTimerEnd(0xc);
+   DBTimerStart(0xb);
+-  NuMtlRenderGlass();
++  MP(5, NuMtlRenderGlass());
+   DBTimerEnd(0xb);
    DBTimerStart(10);
-   NuMtlRenderWater();
+-  NuMtlRenderWater();
++  MP(6, NuMtlRenderWater());
    DBTimerEnd(10);
 +  MSUB_E(6);
 +  MSUB_B(5, 1);
    DBTimerStart(9);
-   NuMtlRenderOT(0xb,0x100);
+-  NuMtlRenderOT(0xb,0x100);
++  MP(7, NuMtlRenderOT(0xb,0x100));
    DBTimerEnd(9);
 +  MSUB_E(5);
 +  MSUB_B(6, 1);
    DBTimerStart(8);
-   DrawStencilShadowQuad();
+-  DrawStencilShadowQuad();
++  MP(8, DrawStencilShadowQuad());
    DBTimerEnd(8);
    DBTimerStart(7);
-   NuMtlRenderUpd();
+-  NuMtlRenderUpd();
++  MP(9, NuMtlRenderUpd());
    DBTimerEnd(7);
 +  MSUB_E(6);
 +#ifdef PORT
-+  port_gx_rec_all(0);
++  MP(11, port_gx_rec_all(0));
++  if (mp_on > 0) { mp_t[12] += port_prof_now() - mp_w0; mp_calls++; }
++  if (mp_on < 0) mp_on = getenv("CWOC_MTLPASS") != NULL;
++  if (mp_on && ++mp_frames == 300) {
++    extern int port_frame_count(void);
++    int nf = port_frame_count() - (int)mp_f0; if (nf <= 0) nf = 1;
++    mp_f0 = (unsigned)port_frame_count();
++    extern void port_log(const char *fmt, ...);
++    static const char *nm[13] = {"3d", "dyn", "ot0", "faceon", "sten", "glass", "water", "ot1", "shadq", "upd", "recon", "recoff", "total"};
++    char b[500]; int n = 0, k;
++    for (k = 0; k < 13; k++) { n += snprintf(b + n, sizeof(b) - n, " %s %.2f", nm[k], mp_t[k] / 1000.0 / nf); mp_t[k] = 0; }
++    port_log("mtlpass ms/frame (%u calls in %d frames):%s", mp_calls, nf, b);
++    mp_calls = 0;
++    mp_frames = 0;
++  }
 +#endif
    return;
  }
  
-@@ -501,19 +541,52 @@ static void NuMtlRender3d(void) {
+@@ -501,19 +561,52 @@ static void NuMtlRender3d(void) {
    struct nusysmtl_s *sm;
    struct nurndritem_s *ri;
  
@@ -3916,7 +3951,7 @@ index 9685b8c..b80e635 100644
    return;
  }
  
-@@ -557,13 +630,42 @@ static void NuMtlRenderDynamic2d3d(void) {
+@@ -557,13 +650,42 @@ static void NuMtlRenderDynamic2d3d(void) {
  }
  
  //NGC MATCH
