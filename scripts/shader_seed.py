@@ -15,6 +15,8 @@ is downloaded into the seed, added to what is already there:
                                           with the same generator and vitaGL)
     shader-seed/prog/<hash>.bin           the port's program cache (keyed also
                                           by PORT_VITAGL_ID)
+    shader-seed/prog/used-<id>.lst        the programs the game asked for, linked
+                                          at start-up (gx_gl.c shcache_preload)
 
 The seed is compiled output of the port's own shaders, not game data, but it
 stays out of the repository (.gitignore) like every generated file.
@@ -72,6 +74,23 @@ def harvest(cachedir, seed):
             bench_vita.vau("fs", "download", src + "/" + n, str(d / n))
             new += 1
         got[dst] = (len(names), new)
+        if dst == "prog":
+            # the start-up preload lists (used-<vitaGL id>.lst, gx_gl.c): a
+            # program is listed once per copy a session needs, so the merge
+            # keeps, per program, the larger count of the seed and the Vita
+            for n in [n for n in remote_files(src) if n.startswith("used-") and n.endswith(".lst")]:
+                tmp = d / (n + ".new")
+                bench_vita.vau("fs", "download", src + "/" + n, str(tmp))
+                have = (d / n).read_text().split() if (d / n).exists() else []
+                got_n = {}
+                for h in tmp.read_text().split():
+                    got_n[h] = got_n.get(h, 0) + 1
+                out = list(have)
+                for h, c in got_n.items():
+                    out += [h] * max(0, c - have.count(h))
+                (d / n).write_text("".join(h + "\n" for h in out))
+                tmp.unlink()
+                print("%-10s %s: %d listed, %d new" % (dst, n, len(out), len(out) - len(have)), flush=True)
         print("%-10s %4d on the Vita, %4d new, %4d in the seed" % (dst, len(names), new, len(list(d.glob("*" + ext)))),
               flush=True)
     return got

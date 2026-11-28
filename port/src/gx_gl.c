@@ -827,22 +827,164 @@ static unsigned long long fnv1a64(const char *s, unsigned long long h) {
     return h;
 }
 
-static void shcache_path(char *buf, size_t n, const ShaderEntry *e) {
+/* the part of a program's hash that names the linked vitaGL and compiler
+ * options: programs made with another one are never asked for */
+static unsigned long long shcache_idhash(void) {
     const char *opt = getenv("CWOC_SHOPT"); /* compiler optimisation (port_video.c) */
     unsigned long long h = fnv1a64(PORT_VITAGL_ID, 0xcbf29ce484222325ULL);
     h = fnv1a64(opt && opt[0] >= '0' && opt[0] <= '4' ? opt : "", h);
-    h = fnv1a64("|", h);
+    return fnv1a64("|", h);
+}
+
+static void shcache_path(char *buf, size_t n, const ShaderEntry *e) {
+    unsigned long long h = shcache_idhash();
     h = fnv1a64(e->vsrc, h);
     h = fnv1a64("|", h);
     h = fnv1a64(e->fsrc, h);
     snprintf(buf, n, "%s/%016llx.bin", shcache_dir(), h);
 }
 
+/* Programs linked at start-up (idea from the Galaxy port's RAM shader pack).
+ * Every program the game asked for is listed in used-<id>.lst (16 hex digits
+ * a line; <id> = shcache_idhash, so a list never names another vitaGL's
+ * binaries). A program is listed once per entry that used it in one session:
+ * different keys can make the same GLSL, and each entry needs its own copy
+ * (it keeps its own uniform shadow). The render thread restores all of them
+ * before its first frame (the cache's file, else the seed's), and a lookup in
+ * play takes a copy instead of reading the card (22-44 ms each, measured).
+ * The seed carries its own list (scripts/shader_seed.py). CWOC_SHPRE=0: no
+ * preload, as before. */
+#define SHPRE_MAX 512
+static struct { unsigned long long h; GLuint prog; } g_shpre[SHPRE_MAX];
+static int g_nshpre;
+/* per program: copies in the card's list, and taken or read this session */
+static struct { unsigned long long h; int file_n, sess_n; } g_shused[SHPRE_MAX];
+static int g_nshused;
+static int g_shpre_loading; /* shcache_preload: its loads are listed already */
+
+static void shused_path(char *buf, size_t n, const char *dir) {
+    snprintf(buf, n, "%s/used-%016llx.lst", dir, shcache_idhash());
+}
+
+static int name_hash(const char *path, unsigned long long *h) {
+    const char *base = strrchr(path, '/');
+    return base && sscanf(base + 1, "%16llx", h) == 1;
+}
+
+static int shused_find(unsigned long long h, int add) {
+    int i;
+    for (i = 0; i < g_nshused; i++)
+        if (g_shused[i].h == h) return i;
+    if (!add || g_nshused == SHPRE_MAX) return -1;
+    g_shused[g_nshused].h = h;
+    g_shused[g_nshused].file_n = g_shused[g_nshused].sess_n = 0;
+    return g_nshused++;
+}
+
+/* render thread: one entry used the program `path` (cache file name) */
+static void shused_note(const char *path) {
+    unsigned long long h;
+    char lst[300];
+    FILE *f;
+    int i;
+    if (!name_hash(path, &h) || (i = shused_find(h, 1)) < 0) return;
+    if (++g_shused[i].sess_n <= g_shused[i].file_n) return;
+    g_shused[i].file_n++;
+    shused_path(lst, sizeof(lst), shcache_dir());
+    f = fopen(lst, "a");
+    if (f) {
+        fprintf(f, "%016llx\n", h);
+        fclose(f);
+    }
+}
+
+/* count the lines of a list per program: card = 1 into file_n, else the seed
+ * into sess_n (only as a scratch count for the preload) */
+static void shused_read(const char *path, int card) {
+    char line[64];
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    while (fgets(line, sizeof(line), f)) {
+        unsigned long long h;
+        int i;
+        if (sscanf(line, "%16llx", &h) != 1 || (i = shused_find(h, 1)) < 0) continue;
+        if (card) g_shused[i].file_n++;
+        else g_shused[i].sess_n++;
+    }
+    fclose(f);
+}
+
+static GLuint shpre_take(const char *path) {
+    unsigned long long h;
+    int i;
+    if (!g_nshpre || !name_hash(path, &h)) return 0;
+    for (i = 0; i < g_nshpre; i++)
+        if (g_shpre[i].h == h && g_shpre[i].prog) {
+            GLuint p = g_shpre[i].prog;
+            g_shpre[i].prog = 0;
+            return p;
+        }
+    return 0;
+}
+
+static int shpre_listed(const char *path) {
+    unsigned long long h;
+    int i;
+    if (!name_hash(path, &h)) return 0;
+    for (i = 0; i < g_nshpre; i++)
+        if (g_shpre[i].h == h) return 1;
+    return 0;
+}
+
+static int shcache_load(ShaderEntry *e, const char *path);
+
+static void shcache_preload(void) {
+    const char *s = getenv("CWOC_SHPRE");
+    char lst[300];
+    int i, k, want = 0, got = 0;
+    uint64_t t0 = port_prof_now();
+    if (!shcache_on()) return;
+    shused_path(lst, sizeof(lst), shcache_dir());
+    shused_read(lst, 1);
+    if (!(s && s[0] == '0')) {
+        if (!(getenv("CWOC_SHSEED") && getenv("CWOC_SHSEED")[0] == '0')) {
+            shused_path(lst, sizeof(lst), "app0:shaders/prog");
+            shused_read(lst, 0);
+        }
+        g_shpre_loading = 1;
+        for (i = 0; i < g_nshused; i++) {
+            int n = g_shused[i].file_n > g_shused[i].sess_n ? g_shused[i].file_n : g_shused[i].sess_n;
+            char path[300];
+            snprintf(path, sizeof(path), "%s/%016llx.bin", shcache_dir(), g_shused[i].h);
+            for (k = 0; k < n && g_nshpre < SHPRE_MAX; k++) {
+                ShaderEntry tmp;
+                want++;
+                tmp.prog = 0;
+                if (!shcache_load(&tmp, path)) break;
+                g_shpre[g_nshpre].h = g_shused[i].h;
+                g_shpre[g_nshpre].prog = tmp.prog;
+                g_nshpre++;
+                got++;
+            }
+        }
+        g_shpre_loading = 0;
+        port_log("gx: %d of %d listed programs linked at start in %.0f ms (CWOC_SHPRE)", got, want,
+                 (port_prof_now() - t0) / 1000.0);
+    }
+    for (i = 0; i < g_nshused; i++) g_shused[i].sess_n = 0;
+}
+
 static int shcache_load(ShaderEntry *e, const char *path) {
     u32 hdr[3]; /* magic, binary format, length */
     void *data;
     GLint ok = 0;
-    FILE *f = fopen(path, "rb");
+    FILE *f;
+    const char *name = path; /* the cache's file name (path becomes NULL for a seed file) */
+    if (!g_shpre_loading && (e->prog = shpre_take(path)) != 0) {
+        shused_note(name);
+        return 1;
+    }
+    f = fopen(path, "rb");
     if (!f) {
         /* the seed shipped in the VPK (CMake CWOC_SHADER_SEED): read-only,
          * same file name; CWOC_SHSEED=0 ignores it */
@@ -879,6 +1021,12 @@ static int shcache_load(ShaderEntry *e, const char *path) {
         e->prog = 0;
         if (path) remove(path);
         return 0;
+    }
+    if (!g_shpre_loading) {
+        shused_note(name);
+        if (g_nshpre) /* rare once the preload knows the game: say which and why */
+            port_log("gx: program %s read in play (%s)", strrchr(name, '/') + 1,
+                     shpre_listed(name) ? "listed, its preloaded copy already taken" : "not listed");
     }
     return 1;
 }
@@ -982,7 +1130,10 @@ static void ensure_program(ShaderEntry *e) {
             port_log("gx: program link failed: %s", log);
         }
 #ifdef PORT_VITA
-        else if (g_shcache) shcache_save(e->prog, cpath);
+        else if (g_shcache) {
+            shcache_save(e->prog, cpath);
+            shused_note(cpath);
+        }
 #endif
     }
     t1 = port_prof_now();
@@ -3386,7 +3537,10 @@ static int icon_init(void) {
         return 0;
     }
 #ifdef PORT_VITA
-    if (g_shcache) shcache_save(g_icon_prog, cpath);
+    if (g_shcache) {
+        shcache_save(g_icon_prog, cpath);
+        shused_note(cpath);
+    }
 linked:
 #endif
     glUseProgram(g_icon_prog);
@@ -3673,6 +3827,9 @@ static int rt_thread(void *arg) {
     sceKernelChangeThreadCpuAffinityMask(0, SCE_KERNEL_CPU_MASK_USER_1);
 #endif
     port_video_gl_attach();
+#ifdef PORT_VITA
+    shcache_preload();
+#endif
     for (;;) rq_consume(1);
     return 0;
 }

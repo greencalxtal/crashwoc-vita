@@ -254,10 +254,12 @@ if(PORT_VITA)
   # programs compiled on a console, packed as app0:shaders/ so a first start
   # compiles nothing that the seed has (gx_gl.c, port_video.c). Layout:
   # vgl/v2/{v,f}/<hash>.gxp (vitaGL's shader cache) and prog/<hash>.bin (the
-  # port's program cache, valid only for the same PORT_VITAGL_ID).
+  # port's program cache, valid only for the same PORT_VITAGL_ID), and
+  # prog/used-<id>.lst (the programs linked at start-up, gx_gl.c).
   set(CWOC_SHADER_SEED "" CACHE PATH "folder with a shader seed (scripts/shader_seed.py)")
   if(CWOC_SHADER_SEED AND IS_DIRECTORY "${CWOC_SHADER_SEED}")
-    file(GLOB_RECURSE _seed_files RELATIVE "${CWOC_SHADER_SEED}" "${CWOC_SHADER_SEED}/*.gxp" "${CWOC_SHADER_SEED}/*.bin")
+    file(GLOB_RECURSE _seed_files RELATIVE "${CWOC_SHADER_SEED}" "${CWOC_SHADER_SEED}/*.gxp" "${CWOC_SHADER_SEED}/*.bin"
+      "${CWOC_SHADER_SEED}/*.lst")
     list(LENGTH _seed_files _seed_n)
     message(STATUS "shader seed: ${_seed_n} files from ${CWOC_SHADER_SEED}")
     foreach(f ${_seed_files})
