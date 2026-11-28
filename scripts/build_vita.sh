@@ -38,12 +38,13 @@ if [ -n "${CWOC_PPCPROF:-}" ]; then
   bdir="$here/build-vita-ppcprof"
   extra+=("-DCWOC_PPCPROF=ON")
 fi
-# CWOC_LTO=1: link-time optimised build (port/CMakeLists.txt) in <dir>-lto
-if [ -n "${CWOC_LTO:-}" ]; then
-  bdir="$bdir-lto"
-  extra+=("-DCWOC_LTO=ON")
-else
+# link-time optimisation (port/CMakeLists.txt) by default; CWOC_LTO=0: the
+# plain -O2 build, in <dir>-nolto
+if [ "${CWOC_LTO:-1}" = "0" ]; then
+  bdir="$bdir-nolto"
   extra+=("-DCWOC_LTO=OFF")
+else
+  extra+=("-DCWOC_LTO=ON")
 fi
 cmake -S "$here/port" -B "$bdir" -G Ninja -DPORT_VITA=ON \
   -DCWOC_DOL="$dol" -DCWOC_ASM_DIR="$here/decomp/build/GCBE7D/asm" "${extra[@]}"
