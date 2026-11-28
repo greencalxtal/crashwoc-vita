@@ -233,7 +233,7 @@ NuPs2ReadPad
 NuPs2PadSetMotors
 InitPadPlayRecord
 NuPs2PadDemoEnd
-GS_TexSelect
+# GS_TexSelect: native since 2026-11-28 (gstex.c, cached lookup)
 
 # --- engine: animation evaluation / debris (decompiled C does not match)
 GenDebMomAdjFromPosRevTree

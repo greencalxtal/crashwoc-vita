@@ -6469,7 +6469,7 @@ index 3b0fdae..8cfb1ca 100644
        for (i = 0; i < nverts; i++) {
        GXPosition3f32(vertlist->x,vertlist->y,vertlist->z);
 diff --git a/src/system/gs/gstex.c b/src/system/gs/gstex.c
-index 5dc1fb8..6281ae5 100644
+index 5dc1fb8..71d2795 100644
 --- a/src/system/gs/gstex.c
 +++ b/src/system/gs/gstex.c
 @@ -21,16 +21,23 @@ void GXSetNumTevStages(unsigned char nStages);
@@ -6555,7 +6555,7 @@ index 5dc1fb8..6281ae5 100644
  
  //MATCH NGC
  void GS_ChangeTextureStates(int id) {
-@@ -466,7 +493,11 @@ void GS_TexSelect(enum _GXTevStageID stage,s32 NUID) {
+@@ -466,10 +493,41 @@ void GS_TexSelect(enum _GXTevStageID stage,s32 NUID) {
      if (stage == GX_TEVSTAGE0) {
        iVar1 = 5;
      }
@@ -6567,6 +6567,44 @@ index 5dc1fb8..6281ae5 100644
      GXSetTevAlphaOp(stage,0,0,0,1,0);
      if (NUID - 0x270eU > 1) {
      NUID--;
++#ifdef PORT
++    /* PORT: the linear search over every texture (76-byte entries) cost
++     * 0.4-0.9 ms a frame of the game thread (it runs on every material
++     * change). Remember where each id was found; an entry is used only
++     * while it still holds that id, otherwise the search runs as before. */
++    {
++      static int cache_id[4096], cache_ix[4096], on = -1;
++      int h = NUID & 4095;
++      int ix = cache_ix[h];
++      if (on < 0) on = !(getenv("CWOC_TEXCACHE") && getenv("CWOC_TEXCACHE")[0] == '0'); /* 0: search every time */
++      if (on && cache_id[h] == NUID + 1 && (u32)ix < (u32)GS_NumTextures && GS_TexList[ix].NUID == NUID) {
++        pTex = &GS_TexList[ix];
++        GXInitTexObjWrapMode(&pTex->Tex,GS_TexWrapMode_s[stage],GS_TexWrapMode_t[stage]);
++        GXLoadTexObj(&pTex->Tex,stage);
++        return;
++      }
++      for(i = 0; (u32)i < (u32)GS_NumTextures; i++, pTex++) {
++        if (pTex->NUID == NUID) {
++          cache_id[h] = NUID + 1;
++          cache_ix[h] = i;
++          GXInitTexObjWrapMode(&pTex->Tex,GS_TexWrapMode_s[stage],GS_TexWrapMode_t[stage]);
++          GXLoadTexObj(&pTex->Tex,stage);
++          return;
++        }
++      }
++    }
++#else
+     for(i = 0; i < GS_NumTextures; i++, pTex++) {
+           if (pTex->NUID == NUID) {
+             GXInitTexObjWrapMode(&pTex->Tex,GS_TexWrapMode_s[stage],GS_TexWrapMode_t[stage]);
+@@ -477,6 +535,7 @@ void GS_TexSelect(enum _GXTevStageID stage,s32 NUID) {
+             return;
+           }
+     }
++#endif
+       
+       DisplayErrorAndLockup("C:/source/crashwoc/code/system/gc/gstex.c",0x281,"GS_TexSelect2");
+       GXLoadTexObj(&GS_TexList->Tex,stage);
 diff --git a/src/system/port.c b/src/system/port.c
 index 8547093..de42c8a 100644
 --- a/src/system/port.c
