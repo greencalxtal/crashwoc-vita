@@ -25,6 +25,11 @@ static SDL_GLContext g_glctx;
 static int g_frames, g_draws, g_verts;
 static Uint32 g_last_report, g_frame_start;
 static int g_headless_frames = -1;
+/* CWOC_STEADY=<n> (benchmarks): exit once n perf windows in a row started
+ * after the last load (a frame of 300 ms or more) and after frame
+ * CWOC_STEADY_FROM, instead of at a fixed frame (CWOC_FRAMES stays a cap).
+ * bench_summary.py drops the first window after a load, so n-1 are kept. */
+static int g_steady_want, g_steady_from, g_steady_n, g_steady_load;
 int port_frame_count(void) { return g_frames; }
 
 /* GXRenderModeObj (NTSC 640x448 EFB) for GS_Init. */
@@ -133,6 +138,8 @@ void port_platform_init(int argc, char **argv) {
     for (i = 1; i < argc; i++)
         if (!strcmp(argv[i], "--frames") && i + 1 < argc) g_headless_frames = atoi(argv[++i]);
     if (getenv("CWOC_FRAMES")) g_headless_frames = atoi(getenv("CWOC_FRAMES"));
+    if (getenv("CWOC_STEADY")) g_steady_want = atoi(getenv("CWOC_STEADY"));
+    if (getenv("CWOC_STEADY_FROM")) g_steady_from = atoi(getenv("CWOC_STEADY_FROM"));
 #ifdef PORT_VITA
     /* vitaGL owns the display; SDL only provides timers */
     if (SDL_Init(SDL_INIT_TIMER) != 0)
@@ -746,6 +753,7 @@ void DEMOSwapBuffers(void) {
         static int io_f0;
         static int thresh = -1;
         if (thresh < 0) thresh = getenv("CWOC_LONGFRAME") ? atoi(getenv("CWOC_LONGFRAME")) : 100;
+        if (last_swap && now - last_swap >= 300) g_steady_load = g_frames; /* a load (or a hitch): windows start over */
         if (last_swap && now - last_swap > (Uint32)thresh)
             port_log("long frame %d: %u ms (file reads %.0f ms, %.1f MB, %d opens %.0f ms)", g_frames, now - last_swap,
                      (port_io_us - io_us0) / 1000.0, (port_io_bytes - io_b0) / 1048576.0, port_io_files - io_f0,
@@ -775,8 +783,20 @@ void DEMOSwapBuffers(void) {
             prof_last = t;
         }
         g_draws = g_verts = 0;
+        /* CWOC_STEADY: a window counts when it started after the last load
+         * and after frame CWOC_STEADY_FROM */
+        if (last_frames > g_steady_load && last_frames >= g_steady_from) g_steady_n++;
+        else g_steady_n = 0;
         last_frames = g_frames;
         g_last_report = now;
+        if (g_steady_want > 0 && g_steady_n >= g_steady_want) {
+            port_gx_finish();
+            port_log("reached --frames %d, exiting (CWOC_STEADY: %d steady windows)", g_frames, g_steady_n);
+#ifdef PORT_VITA
+            sceKernelExitProcess(0);
+#endif
+            exit(0);
+        }
     }
     if (g_headless_frames > 0 && g_frames >= g_headless_frames) {
         port_gx_finish();

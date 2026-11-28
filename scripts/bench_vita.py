@@ -10,8 +10,22 @@ Needs `serve` running. Paths: VAU_DIR (vita-agent-use checkout), VAU_PYTHON
 (Python with `cryptography`), VITA_AGENT_CONFIG_DIR.
 
 Usage: scripts/bench_vita.py OUTDIR [--install build-vita/crashwoc.vpk]
-       [--reps 3] [--only hub,snow_m] [--frames 3200] [--env KEY=VALUE ...]
+       [--reps 3] [--only hub,snow_m] [--steady 5] [--frames 3200]
+       [--env KEY=VALUE ...] [--variant NAME:KEY=VALUE,KEY=VALUE ...]
        [--gpuprof FIRST,FRAMES]
+
+--steady N (default 5; 0 = run to --frames as before): the game exits once
+N perf windows of 5 s started after the last load (CWOC_STEADY), and for
+the "_mv" scenarios after the movement began; --frames is then only a cap.
+The summary drops the first window after a load, so N-1 are kept: castle
+takes ~60 s instead of ~93 (2026-11-28: the 11 windows of a 3200-frame run
+agreed within 0.2 fps).
+
+--variant (repeatable): A/B in one call and one install. Every repetition
+runs each scenario once per variant, interleaved (rep 1: castle A, castle
+B, jungle A, ...), each variant with its own env lines, into OUTDIR/NAME/.
+A table of fps and frame-time parts per scenario and variant, with the
+difference to the first variant, ends the run (also in OUTDIR/compare.md).
 
 --gpuprof (a VPK from CWOC_GPUPROF=1 scripts/build_vita.sh): records the GPU
 work of FRAMES presented frames from FIRST on, downloads capture.csv,
@@ -54,6 +68,7 @@ SKIP_INPUT = "A@420-425,A@520-525,A@620-625"
 MOVE_INPUT = ("SUP@760-1300,A@820-826,B@950-956,A@1100-1106,SRIGHT@1300-1550,SUP@1550-2200,B@1650-1656,"
               "A@1800-1806,B@1950-1956,SLEFT@2200-2450,SUP@2450-3000,A@2500-2506,B@2650-2656,A@2800-2806")
 SCENARIOS.update({"jungle_mv": 8, "earth_mv": 4, "hub_mv": None})
+MOVE_FROM = 760  # first frame of MOVE_INPUT: steady windows of "_mv" start after it
 
 
 def scenario_level(name):
@@ -94,7 +109,7 @@ def upload_env(src, out):
         raise RuntimeError("env.txt on the Vita does not match %s" % src)
 
 
-def env_text(name, level, frames, extra=()):
+def env_text(name, level, frames, extra=(), steady=0):
     lines = ["# benchmark run (written by scripts/bench_vita.py); delete this file for normal play",
              "CWOC_SAVE=ux0:data/crashwoc/save_bench", "CWOC_SKIP_LOGOS=1", "CWOC_INTRO=0",
              "CWOC_KEEPAWAKE=1", "CWOC_LONGFRAME=100", "CWOC_PADOFF=1", "CWOC_FRAMES=%d" % frames]
@@ -104,6 +119,10 @@ def env_text(name, level, frames, extra=()):
         inp.append(SKIP_INPUT)
     if name.endswith("_mv"):
         inp.append(MOVE_INPUT)
+        if steady:
+            lines += ["CWOC_STEADY_FROM=%d" % MOVE_FROM]
+    if steady:
+        lines += ["CWOC_STEADY=%d" % steady]
     if inp:
         lines += ["CWOC_INPUT=" + ",".join(inp)]
     lines += list(extra)
@@ -125,10 +144,11 @@ def fetch_gpuprof(out, tag, logf):
     print("%s: GPU profiler report in %s" % (tag, out / (tag + ".gpuprof.md")), flush=True)
 
 
-def run_one(out, name, level, rep, frames, install, extra=(), captures=(), gpuprof=False):
+def run_one(out, name, level, rep, frames, install, extra=(), captures=(), gpuprof=False, steady=0, label=""):
     tag = "%s_%d" % (name, rep)
+    out.mkdir(parents=True, exist_ok=True)
     envf = out / (tag + ".env.txt")
-    envf.write_text(env_text(name, level, frames, extra))
+    envf.write_text(env_text(name, level, frames, extra, steady))
     upload_env(envf, out)
     spec = {"title_id": "CRWC00001", "timeout_s": 600, "performance_interval_ms": 1000,
             "close_on_completion": False,
@@ -164,10 +184,40 @@ def run_one(out, name, level, rep, frames, install, extra=(), captures=(), gpupr
     (out / (tag + ".json")).write_text(json.dumps(res, indent=1))
     fps = (res.get("fps") or {}).get("mean")
     ms = (res.get("ms_frame") or {}).get("mean")
-    print("%-10s rep %d: %s (%s) fps %s ms/frame %s windows %s hitches %s  [%ds]" % (
-        name, rep, st.get("phase"), st.get("error") or "ok", fps, ms, res.get("windows"),
+    print("%s%-10s rep %d: %s (%s) fps %s ms/frame %s windows %s hitches %s  [%ds]" % (
+        label, name, rep, st.get("phase"), st.get("error") or "ok", fps, ms, res.get("windows"),
         (res.get("hitches") or {}).get("n"), dt), flush=True)
     return res
+
+
+COMPARE_KEYS = ("fps", "ms_frame", "game", "rt_busy", "rt_xf", "rt_draw", "rt_swap", "wait")
+
+
+def compare_table(results, names, vnames):
+    """Markdown table: mean over repetitions per scenario and variant, and
+    the difference to the first variant."""
+    def mean(rs, k):
+        vals = [(r.get(k) or {}).get("mean") for r in rs]
+        vals = [v for v in vals if v is not None]
+        return sum(vals) / len(vals) if vals else None
+    rows = ["| scenario | variant | runs | " + " | ".join(COMPARE_KEYS) + " |",
+            "|---|---|---|" + "---|" * len(COMPARE_KEYS)]
+    for name in names:
+        base = results.get((name, vnames[0]), [])
+        for vn in vnames:
+            rs = results.get((name, vn), [])
+            cells = []
+            for k in COMPARE_KEYS:
+                m, b = mean(rs, k), mean(base, k)
+                if m is None:
+                    cells.append("-")
+                elif vn != vnames[0] and b is not None:
+                    cells.append("%.2f (%+.2f)" % (m, m - b))
+                else:
+                    cells.append("%.2f" % m)
+            per_run = "/".join("%.2f" % ((r.get("fps") or {}).get("mean") or 0) for r in rs)
+            rows.append("| %s | %s | %s | %s |" % (name, vn, per_run, " | ".join(cells)))
+    return "\n".join(rows) + "\n"
 
 
 def main():
@@ -177,6 +227,9 @@ def main():
     ap.add_argument("--reps", type=int, default=3)
     ap.add_argument("--only")
     ap.add_argument("--frames", type=int, default=3200)
+    ap.add_argument("--steady", type=int, default=5, help="exit after N steady windows (0: run to --frames)")
+    ap.add_argument("--variant", action="append", default=[],
+                    help="NAME:KEY=VALUE,KEY=VALUE (repeatable): interleaved A/B into OUTDIR/NAME")
     ap.add_argument("--env", action="append", default=[], help="extra KEY=VALUE for env.txt")
     ap.add_argument("--capture", default="", help="screen captures at these seconds after each run starts, e.g. 110,130")
     ap.add_argument("--gpuprof", help="FIRST,FRAMES: GPU profiler capture (CWOC_GPUPROF=1 build)")
@@ -187,16 +240,29 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     names = a.only.split(",") if a.only else list(SCENARIOS)
     install = a.install
+    variants = []
+    for v in a.variant:
+        vname, _, kv = v.partition(":")
+        variants.append((vname, [x for x in kv.split(",") if x]))
+    results = {}
     try:
         for rep in range(1, a.reps + 1):
             for name in names:
-                res = run_one(out, name, scenario_level(name), rep, a.frames, install, a.env,
-                              [int(x) for x in a.capture.split(",") if x], bool(a.gpuprof))
-                install = None
-                if res.get("phase") != "completed":
-                    print("stopping: run did not complete (locked screen, crash or dialog?)", flush=True)
-                    return 1
+                for vname, venv in variants or [("", [])]:
+                    res = run_one(out / vname if vname else out, name, scenario_level(name), rep, a.frames,
+                                  install, a.env + venv, [int(x) for x in a.capture.split(",") if x],
+                                  bool(a.gpuprof), a.steady, "%-6s " % vname if vname else "")
+                    install = None
+                    if res.get("phase") == "completed":
+                        results.setdefault((name, vname), []).append(res)
+                    else:
+                        print("stopping: run did not complete (locked screen, crash or dialog?)", flush=True)
+                        return 1
     finally:
+        if variants and results:
+            table = compare_table(results, names, [v[0] for v in variants])
+            (out / "compare.md").write_text(table)
+            print(table, flush=True)
         # leave a comment-only env.txt so the game starts normally afterwards
         off = out / "env_off.txt"
         off.write_text("# Opciones de prueba del port (KEY=VALUE por linea). Vacio = juego normal.\n"
