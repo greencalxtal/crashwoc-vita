@@ -120,8 +120,8 @@ segundos).
 ## Compilar desde el código
 
 Ver [docs/BUILDING.md](docs/BUILDING.md). Resumen: el decompilado se descarga de
-su propio repositorio, los cambios del port se aplican como un parche
-(`patches/decomp-port.patch`) y el build necesita tu propio `main.dol`.
+la copia del port (la rama `vita-port` de greencalxtal/crashwoc-decomp-gc,
+fijada en `patches/DECOMP_COMMIT`) y el build necesita tu propio `main.dol`.
 
 ## Cómo funciona
 

@@ -116,8 +116,9 @@ Open an issue with: what happened, the level, and
 ## Building from source
 
 See [docs/BUILDING.md](docs/BUILDING.md). In short: the decompilation is
-downloaded from its own repository, the port's changes are applied as a patch
-(`patches/decomp-port.patch`), and the build needs your own `main.dol`.
+downloaded from the port's fork of it (the `vita-port` branch of
+greencalxtal/crashwoc-decomp-gc, pinned in `patches/DECOMP_COMMIT`), and the
+build needs your own `main.dol`.
 
 ## How it works
 

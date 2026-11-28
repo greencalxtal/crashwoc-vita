@@ -1,9 +1,10 @@
 # Building from source
 
 The repository holds only the port. The decompilation it runs on comes from
-its own repository, at a pinned commit (`patches/DECOMP_COMMIT`), with the
-port's changes applied as `patches/decomp-port.patch` (all under `#ifdef PORT`,
-so the GameCube matching build is unchanged). The build also needs **your own**
+its own repository at a pinned commit (`patches/DECOMP_COMMIT`): the
+`vita-port` branch of [greencalxtal/crashwoc-decomp-gc](https://github.com/greencalxtal/crashwoc-decomp-gc),
+a fork of the community decompilation whose commits carry the port's changes
+(all under `#ifdef PORT`, so the GameCube matching build is unchanged). The build also needs **your own**
 `main.dol` from the USA disc (`GCBE7D`, SHA-1
 `c9cbd49a9eb0006f55533eb7d0fb5ebe2a73b72f`): part of the game code that is not
 decompiled yet is translated from it, and its data tables are converted from it.
@@ -28,7 +29,7 @@ Linux or WSL is recommended.
 ## Steps
 
 ```sh
-# 1. decompilation + port patch -> ./decomp
+# 1. decompilation (with the port's changes) -> ./decomp
 ./scripts/setup_decomp.sh
 
 # 2. your main.dol (from your disc image)
@@ -74,13 +75,14 @@ Common Controls 6 / DPI manifest and the version info, built from
 `extractor/manifest.csv` lists the file names, sizes and SHA-256 of a good USA
 dump (no game data) to verify what is extracted.
 
-## Updating the patch
+## Changing the decompiled code
 
-Work inside `decomp/` (a git checkout), then regenerate the patch with LF line
-endings:
+Work inside `decomp/` on the `vita-port` branch, commit there, push it to the
+fork, and write the new commit id into `patches/DECOMP_COMMIT`:
 
 ```sh
-cd decomp && git diff > ../patches/decomp-port.patch
+cd decomp && git commit -a && git push fork vita-port
+git rev-parse HEAD > ../patches/DECOMP_COMMIT
 ```
 
 Technical notes: [port/README.md](../port/README.md).
