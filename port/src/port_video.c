@@ -741,6 +741,9 @@ void DEMOSwapBuffers(void) {
     }
 #endif
     g_frames++;
+#ifdef PORT_PPCPROF
+    { extern void port_ppcprof_frame(void); port_ppcprof_frame(); }
+#endif
     now = SDL_GetTicks();
     {
         /* loading shows up as one very long frame: say where the time went */

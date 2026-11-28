@@ -32,6 +32,12 @@ if [ -n "${CWOC_GPUPROF:-}" ]; then
   bdir="$here/build-vita-gpuprof"
   extra+=("-DCWOC_GPUPROF=ON" "-DCMAKE_PREFIX_PATH=${GPUPROF_PREFIX:-$HOME/vita-dev/gpuprof-prefix}")
 fi
+# CWOC_PPCPROF=1: measurement build sampling the translated (ppc2c) functions
+# (port/src/port_ppcprof.c) in build-vita-ppcprof
+if [ -n "${CWOC_PPCPROF:-}" ]; then
+  bdir="$here/build-vita-ppcprof"
+  extra+=("-DCWOC_PPCPROF=ON")
+fi
 cmake -S "$here/port" -B "$bdir" -G Ninja -DPORT_VITA=ON \
   -DCWOC_DOL="$dol" -DCWOC_ASM_DIR="$here/decomp/build/GCBE7D/asm" "${extra[@]}"
 ninja -C "$bdir"

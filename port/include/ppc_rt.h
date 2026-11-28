@@ -108,6 +108,20 @@ static inline u32 ppc_divw(u32 a, u32 b) {
     ppc.r[7] = r7; ppc.r[8] = r8; ppc.r[9] = r9; ppc.r[10] = r10; ppc.f[1] = f1; ppc.f[2] = f2; \
     ppc.f[3] = f3; ppc.f[4] = f4; ppc.f[5] = f5; ppc.f[6] = f6; ppc.f[7] = f7; ppc.f[8] = f8; } while (0)
 #define PPC_LOAD_RET() do { r3 = ppc.r[3]; r4 = ppc.r[4]; f1 = ppc.f[1]; } while (0)
-#define PPC_RETURN() do { ppc.r[3] = r3; ppc.r[4] = r4; ppc.f[1] = f1; return; } while (0)
+/* PORT_PPCPROF (CWOC_PPCPROF=1 scripts/build_vita.sh, measurement build):
+ * g_ppcp_cur names the translated function the game thread is in (0 =
+ * native code); port_ppcprof.c samples it from another core. Empty macros
+ * otherwise: the normal build is unchanged. */
+#ifdef PORT_PPCPROF
+extern volatile int g_ppcp_cur;
+#define PPCP_ENTER(i) const int _ppcp_parent = g_ppcp_cur; g_ppcp_cur = (i)
+#define PPCP_SET(i) (g_ppcp_cur = (i))
+#define PPCP_LEAVE() (g_ppcp_cur = _ppcp_parent)
+#else
+#define PPCP_ENTER(i) ((void)0)
+#define PPCP_SET(i) ((void)0)
+#define PPCP_LEAVE() ((void)0)
+#endif
+#define PPC_RETURN() do { ppc.r[3] = r3; ppc.r[4] = r4; ppc.f[1] = f1; PPCP_LEAVE(); return; } while (0)
 
 #endif

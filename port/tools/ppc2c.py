@@ -307,6 +307,7 @@ class Ctx:
 
     def __init__(self, a):
         self.a = a
+        self.prof_names = []
         self.dol = gdd.Dol(a.dol)
         self.funcs, self.fglobals, self.fby_file = parse_funcs(a.asm)
         self.data = gdd.parse_asm(a.asm)
@@ -796,14 +797,18 @@ class FnTr:
             p = cx.protos.get(f.name)
             if p is not None:
                 cx.protos[HOOKS[f.name]] = p
+            self.e("PPCP_SET(0);")
             self.native_call(HOOKS[f.name])
+            self.e("PPCP_SET(%d);" % self.pid)
             if tail:
                 self.e("PPC_RETURN();")
             return
         if f.name in VARARGS:
-            self.e("PPC_SAVE_ARGS(); g_ppc_sp = r1; %s(); PPC_LOAD_RET();" % VARARGS[f.name])
+            self.e("PPCP_SET(0); PPC_SAVE_ARGS(); g_ppc_sp = r1; %s(); PPC_LOAD_RET(); PPCP_SET(%d);" % (VARARGS[f.name], self.pid))
         elif cx.is_c_func(f.name) and (f.file, f.name) not in cx.recomp_set:
+            self.e("PPCP_SET(0);")
             self.native_call(f.name)
+            self.e("PPCP_SET(%d);" % self.pid)
         elif not cx.allowed(f) and (f.file, f.name) not in cx.recomp_set:
             cx.warns.append("call to non-game function %s (%s) from %s: runtime stub" % (f.name, f.file, self.f.name))
             self.e("ppc_missing(\"%s\"); r3 = 0; f1 = 0.0;" % f.name)
@@ -880,7 +885,7 @@ class FnTr:
 
     def indirect(self, reg, tail=False):
         self.fs -= VOLATILE_F
-        self.e("PPC_SAVE_ARGS(); g_ppc_sp = r1; ppc_call_indirect(%s); PPC_LOAD_RET();" % reg)
+        self.e("PPCP_SET(0); PPC_SAVE_ARGS(); g_ppc_sp = r1; ppc_call_indirect(%s); PPC_LOAD_RET(); PPCP_SET(%d);" % (reg, self.pid))
         if tail:
             self.e("PPC_RETURN();")
 
@@ -1392,6 +1397,9 @@ class FnTr:
 
     def translate(self):
         f = self.f
+        # profiling id (PORT_PPCPROF builds; the macros are empty otherwise)
+        self.cx.prof_names.append(f.name)
+        self.pid = len(self.cx.prof_names)
         body = []
         self.out = body
         self.prov = {}
@@ -1413,7 +1421,8 @@ class FnTr:
         body.append("  PPC_RETURN();")
         hdr = ["/* %s (%s) @ %08X */" % (f.name, f.file, f.addr),
                "void rec_%s(void) {" % mangle(f),
-               "  PPC_REGS();"]
+               "  PPC_REGS();",
+               "  PPCP_ENTER(%d);" % self.pid]
         if f.name in TRACE:
             hdr.append("  ppc_trace(0x%08Xu);" % f.addr)
         return "\n".join(hdr + body + ["}", ""])
@@ -1735,6 +1744,13 @@ def main():
     lines.append("const struct ppc_shim ppc_shims[] = {")
     lines += shim_entries
     lines.append("  {0, 0}};")
+    lines.append("#ifdef PORT_PPCPROF")
+    lines.append("const int ppcp_count = %d;" % (len(cx.prof_names) + 1))
+    lines.append("const char *const ppcp_names[] = {\"(native)\",")
+    for n in cx.prof_names:
+        lines.append("  \"%s\"," % n)
+    lines.append("};")
+    lines.append("#endif")
     write_if_changed(a.out, "\n".join(lines) + "\n")
     write_if_changed(a.wanted, "".join(
         "%08X%s\n" % (ad, " w=" + ",".join(str(w) for w in sorted(cx.widths[ad])) if cx.widths.get(ad) else "")

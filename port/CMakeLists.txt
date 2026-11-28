@@ -69,6 +69,11 @@ option(CWOC_GPUPROF "Vita: build the psp2-cex-gpues4-prof capture in (measuremen
 if(NOT CWOC_GPUPROF)
   list(REMOVE_ITEM PORT_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/port_gpuprof.c)
 endif()
+# time per translated function (port_ppcprof.c): only in a -DCWOC_PPCPROF=ON build
+option(CWOC_PPCPROF "Vita: sample which ppc2c-translated function the game thread runs (measurement build)" OFF)
+if(NOT CWOC_PPCPROF)
+  list(REMOVE_ITEM PORT_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/port_ppcprof.c)
+endif()
 set_source_files_properties(${PORT_SOURCES} PROPERTIES COMPILE_DEFINITIONS PORT_PLATFORM_SOURCE=1)
 # Game-side reimplementations written for the port (missing asm functions).
 file(GLOB PORT_GAME_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/game/*.c)
@@ -134,6 +139,10 @@ add_custom_command(
   COMMENT "Generating native data tables from main.dol")
 
 add_executable(crashwoc $<TARGET_OBJECTS:cwoc_objs> ${DOL_DATA_C} ${RECOMP_C})
+if(CWOC_PPCPROF)
+  target_compile_definitions(crashwoc PRIVATE PORT_PPCPROF=1)
+  target_compile_definitions(cwoc_objs PRIVATE PORT_PPCPROF=1)
+endif()
 target_include_directories(crashwoc PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 set_source_files_properties(${RECOMP_C} PROPERTIES COMPILE_OPTIONS
   "-fwrapv;-fno-strict-aliasing;-Wno-unused-label;-Wno-unused-variable;-Wno-unused-but-set-variable")
