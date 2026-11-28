@@ -3200,9 +3200,17 @@ static void rt_xf_range(RFrame *fr, int a, int b, int cov) {
 static int g_wk_on;
 static SDL_sem *g_wk_go;
 static struct { RFrame *fr; int a, b, cov; } g_wk_job;
+/* 0 idle or done, 1 posted, 2 taken by the worker. The render thread takes
+ * back a job the worker has not started when its own half is done, so a
+ * worker that does not get its core in time (core 3 is shared with the
+ * system) never makes the render thread wait for work nobody does. */
 static volatile int g_wk_busy;
 uint64_t g_wk_us;     /* worker busy time (reported with the perf lines) */
 unsigned g_wk_jobs;
+unsigned g_wk_back;   /* jobs the render thread took back */
+uint64_t g_wk_spin;   /* render thread time waiting for the worker */
+int g_wk_core3;       /* the worker runs on core 3 (port_core3.c) */
+static volatile int g_wk_leave3; /* the guard: back to core 2 at the next job */
 
 static int wk_thread(void *arg) {
     (void)arg;
@@ -3214,9 +3222,23 @@ static int wk_thread(void *arg) {
     /* CWOC_WKPRIO=1: run above the GX thread, which shares core 2 (equal
      * priorities do not take turns on the Vita) */
     if (getenv("CWOC_WKPRIO") && getenv("CWOC_WKPRIO")[0] == '1') SDL_SetThreadPriority(SDL_THREAD_PRIORITY_HIGH);
+#ifdef PORT_VITA
+    if (port_core3_wants('x')) g_wk_core3 = port_core3_move_self(SCE_KERNEL_CPU_MASK_USER_2);
+    port_log("gx: transform worker on core %d", g_wk_core3 ? 3 : 2);
+#endif
     for (;;) {
         uint64_t t0;
+        int one = 1;
         SDL_SemWait(g_wk_go);
+#ifdef PORT_VITA
+        if (g_wk_leave3 && g_wk_core3) {
+            sceKernelChangeThreadCpuAffinityMask(0, SCE_KERNEL_CPU_MASK_USER_2);
+            g_wk_core3 = 0;
+            port_log("core3: the transform worker goes back to core 2 (the render thread waited for it)");
+        }
+#endif
+        if (!__atomic_compare_exchange_n(&g_wk_busy, &one, 2, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED))
+            continue; /* taken back by the render thread */
         t0 = port_prof_now();
         rt_xf_range(g_wk_job.fr, g_wk_job.a, g_wk_job.b, g_wk_job.cov);
         g_wk_us += port_prof_now() - t0;
@@ -3231,7 +3253,27 @@ static void wk_init(void) {
     if (e && e[0] == '0') return;
     g_wk_go = SDL_CreateSemaphore(0);
     if (g_wk_go && SDL_CreateThreadWithStackSize(wk_thread, "gxxform", 256 * 1024, NULL)) g_wk_on = 1;
-    port_log("gx: transform worker %s", g_wk_on ? "on (core 2)" : "off");
+    if (!g_wk_on) port_log("gx: transform worker off");
+}
+
+/* render thread, worker on core 3: back to core 2 when the render thread
+ * waits for it more than CWOC_CORE3_GUARD_US (default 1500) per job on
+ * average, two windows of 512 jobs in a row (Galaxy's SplitGuard) */
+static void wk_guard(uint64_t spin) {
+    static uint64_t sum;
+    static unsigned n, strikes, limit;
+    if (!g_wk_core3 || g_wk_leave3) return;
+    if (!limit) {
+        const char *e = getenv("CWOC_CORE3_GUARD_US");
+        limit = e && e[0] ? (unsigned)atoi(e) : 1500;
+        if (!limit) limit = ~0u;
+    }
+    sum += spin;
+    if (++n < 512) return;
+    strikes = sum / n > limit ? strikes + 1 : 0;
+    if (strikes >= 2) g_wk_leave3 = 1;
+    sum = 0;
+    n = 0;
 }
 
 /* render thread: view-transform the recorded segments that start below vend */
@@ -3253,10 +3295,24 @@ static void rt_transform(int f, int vend) {
             __atomic_store_n(&g_wk_busy, 1, __ATOMIC_RELEASE);
             SDL_SemPost(g_wk_go);
             rt_xf_range(fr, a, m, g_rt_cov);
-            g_ws_rt = "wk_spin";
-            while (__atomic_load_n(&g_wk_busy, __ATOMIC_ACQUIRE)) {
+            {
+                int one = 1;
+                if (__atomic_compare_exchange_n(&g_wk_busy, &one, 0, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
+                    /* the worker has not started it: do it here */
+                    g_wk_back++;
+                    rt_xf_range(fr, m, k, g_wk_job.cov);
+                    wk_guard(0);
+                } else {
+                    uint64_t t0 = port_prof_now(), dt;
+                    g_ws_rt = "wk_spin";
+                    while (__atomic_load_n(&g_wk_busy, __ATOMIC_ACQUIRE)) {
+                    }
+                    g_ws_rt = "-";
+                    dt = port_prof_now() - t0;
+                    g_wk_spin += dt;
+                    wk_guard(dt);
+                }
             }
-            g_ws_rt = "-";
         } else {
             rt_xf_range(fr, a, k, g_rt_cov);
         }
@@ -3877,6 +3933,7 @@ static void rq_init(void) {
         }
     }
     port_log("gx: render %s", g_rt_threaded ? "thread (separate core)" : "inline");
+    port_core3_available(); /* the probe, before any thread asks for core 3 */
     if (g_rt_threaded && g_rtxf) wk_init();
 }
 

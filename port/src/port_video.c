@@ -592,12 +592,16 @@ static void prof_report(int nf, uint64_t span) {
         extern uint64_t g_shc_us[4];
         extern void port_gxo_report(int nf);
         port_gxo_report(nf);
-        extern uint64_t g_wk_us;
-        extern unsigned g_wk_jobs;
-        if (g_wk_jobs) {
-            port_log("xfworker: %.1f ms/frame on core 2, %u jobs/frame", g_wk_us / 1000.0 / nf, g_wk_jobs / (unsigned)nf);
+        extern uint64_t g_wk_us, g_wk_spin;
+        extern unsigned g_wk_jobs, g_wk_back;
+        extern int g_wk_core3;
+        if (g_wk_jobs || g_wk_back) {
+            port_log("xfworker: %.1f ms/frame on core %d, %u jobs/frame; render waited %.2f ms/frame, took back %u jobs",
+                     g_wk_us / 1000.0 / nf, g_wk_core3 ? 3 : 2, g_wk_jobs / (unsigned)nf, g_wk_spin / 1000.0 / nf, g_wk_back);
             g_wk_us = 0;
             g_wk_jobs = 0;
+            g_wk_spin = 0;
+            g_wk_back = 0;
         }
         {
             extern int g_xfsub_on;

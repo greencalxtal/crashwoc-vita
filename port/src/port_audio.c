@@ -498,6 +498,8 @@ static void SDLCALL audio_cb(void *ud, Uint8 *stream, int len) {
         if (!pinned) {
             pinned = 1;
             sceKernelChangeThreadCpuAffinityMask(0, SCE_KERNEL_CPU_MASK_USER_2);
+            if (port_core3_wants('a') && port_core3_move_self(SCE_KERNEL_CPU_MASK_USER_2))
+                port_log("audio: thread on core 3");
         }
     }
 #endif

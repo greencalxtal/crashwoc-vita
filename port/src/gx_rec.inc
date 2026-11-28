@@ -570,6 +570,8 @@ static int rec_thread(void *arg) {
     { extern void port_thread_register(const char *name); port_thread_register("gxrec"); }
 #ifdef PORT_VITA
     sceKernelChangeThreadCpuAffinityMask(0, SCE_KERNEL_CPU_MASK_USER_2);
+    if (port_core3_wants('g') && port_core3_move_self(SCE_KERNEL_CPU_MASK_USER_2))
+        port_log("gx: GX recording thread on core 3");
 #endif
     g_rec_tid = SDL_ThreadID(); /* records the render queue during the static pass */
     /* CWOC_GXPRIO=1: above the transform worker that shares core 2 */

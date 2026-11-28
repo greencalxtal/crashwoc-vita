@@ -8,6 +8,10 @@
 void port_log_init(void);
 void port_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void port_fatal(const char *fmt, ...) __attribute__((format(printf, 1, 2), noreturn));
+/* the Vita's fourth core with a plug-in that opens it (port_core3.c) */
+int port_core3_available(void);
+int port_core3_wants(char part);
+int port_core3_move_self(int fallback_mask);
 /* Logs the first call of a not-yet-implemented function. */
 void port_stub_hit(const char *name);
 #define PORT_STUB() port_stub_hit(__func__)
