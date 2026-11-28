@@ -21,6 +21,14 @@ endif()
 set(ROOT ${CWOC_DECOMP_DIR})
 set(SRC ${ROOT}/src)
 
+# flags for nm in the generators (ppc2c.py, gen_dol_data.py). With LTO the
+# objects are fat and nm shows the linker plugin's view (no static symbols,
+# other symbol kinds): force the ELF symbol table, as without LTO.
+set(CWOC_NM_FLAGS "")
+if(CWOC_LTO AND PORT_VITA)
+  set(CWOC_NM_FLAGS "--target=elf32-littlearm")
+endif()
+
 set(GAME_SOURCES
   gamecode/ai.c gamecode/bug.c gamecode/camera.c gamecode/chase.c gamecode/cloudfx.c
   gamecode/crate.c gamecode/creature.c gamecode/credits.c gamecode/cut.c gamecode/deb3.c
@@ -114,7 +122,7 @@ set(RECOMP_C ${CMAKE_CURRENT_BINARY_DIR}/port_recomp.c)
 set(RECOMP_WANTED ${CMAKE_CURRENT_BINARY_DIR}/port_recomp_wanted.txt)
 add_custom_command(
   OUTPUT ${RECOMP_C} ${RECOMP_WANTED}
-  COMMAND ${CMAKE_COMMAND} -E env NM=${CMAKE_NM} ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/ppc2c.py
+  COMMAND ${CMAKE_COMMAND} -E env NM=${CMAKE_NM} "NM_FLAGS=${CWOC_NM_FLAGS}" ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/ppc2c.py
           --asm ${CWOC_ASM_DIR} --dol ${CWOC_DOL} --list ${RECOMP_LIST}
           --out ${RECOMP_C} --wanted ${RECOMP_WANTED}
           --report ${CMAKE_CURRENT_BINARY_DIR}/port_recomp_report.txt
@@ -128,7 +136,7 @@ add_custom_command(
 set(DOL_DATA_C ${CMAKE_CURRENT_BINARY_DIR}/port_dol_data.c)
 add_custom_command(
   OUTPUT ${DOL_DATA_C}
-  COMMAND ${CMAKE_COMMAND} -E env NM=${CMAKE_NM} ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_dol_data.py
+  COMMAND ${CMAKE_COMMAND} -E env NM=${CMAKE_NM} "NM_FLAGS=${CWOC_NM_FLAGS}" ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_dol_data.py
           --dol ${CWOC_DOL} --asm ${CWOC_ASM_DIR} --out ${DOL_DATA_C}
           --report ${CMAKE_CURRENT_BINARY_DIR}/port_dol_data_report.txt
           --extra ${RECOMP_WANTED} --types ${CMAKE_CURRENT_SOURCE_DIR}/dol_types.txt
@@ -211,6 +219,21 @@ if(PORT_VITA)
   target_compile_options(cwoc_objs PRIVATE -g ${PORT_OPT} -fno-short-enums)
   target_compile_options(crashwoc PRIVATE -g ${PORT_OPT} -fno-short-enums)
   target_link_options(crashwoc PRIVATE -Wl,--no-enum-size-warning)
+  # CWOC_LTO=ON: link-time optimisation over the game, the platform code, the
+  # data tables and the ppc2c translation. Fat objects: they keep the normal
+  # code and DWARF that gen_dol_data.py and ppc2c.py read. -ffp-contract=off:
+  # no float operation may be fused across inlined units (the game state must
+  # stay bit-exact; CWOC_DRAWHASH checks it).
+  option(CWOC_LTO "Vita: GCC link-time optimisation" OFF)
+  if(CWOC_LTO)
+    target_compile_options(cwoc_objs PRIVATE -flto=auto -ffat-lto-objects -ffp-contract=off)
+    target_compile_options(crashwoc PRIVATE -flto=auto -ffat-lto-objects -ffp-contract=off)
+    target_link_options(crashwoc PRIVATE -flto=auto -g ${PORT_OPT} -fno-short-enums -ffp-contract=off)
+    # vehicle.c defines BoltList/JeepRock with top-level asm (.set into
+    # port_boltrock), which LTO does not see: keep that unit a normal object
+    set_property(SOURCE ${SRC}/gamecode/vehicle.c APPEND PROPERTY COMPILE_OPTIONS -fno-lto)
+    message(STATUS "LTO: on")
+  endif()
   # vita-elf-create appends ~4 KB of module data after the text segment and
   # fails ("segment 1 overlaps") when the text ends just below the 64 KB
   # boundary of the data segment. The SDK linker script (armvita.x) reserves

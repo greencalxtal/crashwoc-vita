@@ -331,7 +331,7 @@ LOCAL_DEFS = defaultdict(set)  # symbol -> object basenames defining it as stati
 
 def nm_symbols(objfiles):
     undefined, defined, common = set(), {}, set()
-    out = subprocess.run([os.environ.get("NM", "nm"), "-A"] + objfiles, capture_output=True, text=True).stdout
+    out = subprocess.run([os.environ.get("NM", "nm"), "-A"] + os.environ.get("NM_FLAGS", "").split() + objfiles, capture_output=True, text=True).stdout
     for line in out.splitlines():
         parts = line.split()
         if len(parts) == 2 and parts[0].endswith(":U") is False and parts[1]:
@@ -848,8 +848,11 @@ def main():
     externs = sorted({tn for _, _, tn, _ in relocs if tn not in decl} | ext_override)
     # Targets with no C definition yet (asm-only functions) are weak: they
     # resolve to NULL until reimplemented, and are listed in the report.
-    ext_lines = ["extern unsigned char %s[]%s;" % (n, " __attribute__((weak))" if n in missing_funcs else "")
-                 for n in externs]
+    # Functions of the C code (nm T/W) are declared as functions: with LTO the
+    # compiler sees both declarations, and an array one is an error.
+    funcs = {n for n in externs if defined.get(n) in ("T", "W")}
+    ext_lines = [("extern void %s(void)%s;" if n in funcs else "extern unsigned char %s[]%s;") % (
+                 n, " __attribute__((weak))" if n in missing_funcs else "") for n in externs]
     lines[4:4] = ext_lines + [""]
     # translated code (ppc2c) refers to DOL objects as dol_ADDR
     for o in extra_objs:
@@ -863,7 +866,7 @@ def main():
     lines.append("struct port_reloc { unsigned char *where; unsigned char *target; int addend; };")
     lines.append("static const struct port_reloc port_relocs[] = {")
     for cn, off, tn, add in relocs:
-        lines.append("  {%s + %d, %s, %d}," % (cn, off, tn, add))
+        lines.append("  {%s + %d, %s%s, %d}," % (cn, off, "(unsigned char *)" if tn in funcs else "", tn, add))
     lines.append("  {0, 0, 0}};")
     lines.append("")
     lines.append("struct port_override { unsigned char *where; const unsigned char *init; int size; };")

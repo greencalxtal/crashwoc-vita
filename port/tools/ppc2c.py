@@ -322,7 +322,7 @@ class Ctx:
         self.undefined, self.defined, self.common = gdd.nm_symbols(a.objs)
         # local (static) definitions in C objects
         self.cstatic = defaultdict(set)
-        out = subprocess.run([os.environ.get("NM", "nm"), "-A"] + a.objs, capture_output=True, text=True).stdout
+        out = subprocess.run([os.environ.get("NM", "nm"), "-A"] + os.environ.get("NM_FLAGS", "").split() + a.objs, capture_output=True, text=True).stdout
         self.weak = set()
         for line in out.splitlines():
             parts = line.split()
