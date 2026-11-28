@@ -3388,9 +3388,10 @@ static int wk_thread(void *arg) {
 #ifdef PORT_VITA
     sceKernelChangeThreadCpuAffinityMask(0, SCE_KERNEL_CPU_MASK_USER_2);
 #endif
-    /* CWOC_WKPRIO=1: run above the GX thread, which shares core 2 (equal
-     * priorities do not take turns on the Vita) */
-    if (getenv("CWOC_WKPRIO") && getenv("CWOC_WKPRIO")[0] == '1') SDL_SetThreadPriority(SDL_THREAD_PRIORITY_HIGH);
+    /* above the GX thread, which shares core 2 (equal priorities do not
+     * take turns on the Vita): the render thread then finds its half done
+     * instead of taking it back. CWOC_WKPRIO=0: same priority, as before */
+    if (!(getenv("CWOC_WKPRIO") && getenv("CWOC_WKPRIO")[0] == '0')) SDL_SetThreadPriority(SDL_THREAD_PRIORITY_HIGH);
 #ifdef PORT_VITA
     if (port_core3_wants('x')) g_wk_core3 = port_core3_move_self(SCE_KERNEL_CPU_MASK_USER_2);
     port_log("gx: transform worker on core %d", g_wk_core3 ? 3 : 2);
