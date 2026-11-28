@@ -662,6 +662,123 @@ static const char *VS_SRC =
     "  v_clr = c;\n"
     "}\n";
 
+/* CWOC_TEVFOLD (default on; 0 = the GLSL as before, byte for byte): the
+ * vertex shader writes only the varyings its fragment shader reads (VS_TEX,
+ * VS_FOG, VS_CLR), and the TEV stages are folded where an input is the
+ * constant 0 or 1 (tev_fold). Every value a stage can read is in [0, 1]
+ * (u8 textures, normalised u8 vertex colours, material colours / 255, lit
+ * colour clamped), so a clamp is dropped when the stage provably stays in
+ * [0, 1]: same pixels, fewer fragment instructions. */
+static int g_tevfold = -1;
+static const char *VS_SRC2 =
+    PORT_GLSL_HEADER
+    "attribute vec3 a_pos;\n"
+    "attribute vec3 a_nrm;\n"
+    "attribute vec4 a_clr;\n"
+    "attribute vec2 a_tex;\n"
+    "uniform mat4 u_proj;\n"
+    "uniform mat4 u_posmtx;\n"
+    "uniform mat3 u_nrmmtx;\n"
+    "uniform vec4 u_amb;\n"
+    "uniform vec4 u_mat;\n"
+    "uniform vec3 u_lightpos[8];\n"
+    "uniform vec4 u_lightcol[8];\n"
+    "uniform vec3 u_fog;\n"
+    "#ifdef VS_CLR\n"
+    "varying vec4 v_clr;\n"
+    "#endif\n"
+    "#ifdef VS_TEX\n"
+    "varying vec2 v_tex;\n"
+    "#endif\n"
+    "#ifdef VS_FOG\n"
+    "varying float v_fog;\n"
+    "#endif\n"
+    "void main() {\n"
+    "  vec4 vp = u_posmtx * vec4(a_pos, 1.0);\n"
+    "  vec4 cp = u_proj * vp;\n"
+    "  cp.z = cp.z * 2.0 + cp.w;\n"
+    "  gl_Position = cp;\n"
+    "#ifdef VS_FOG\n"
+    "  v_fog = clamp((-vp.z - u_fog.x) * u_fog.y, 0.0, 1.0);\n"
+    "#endif\n"
+    "#ifdef VS_TEX\n"
+    "  v_tex = a_tex;\n"
+    "#endif\n"
+    "#ifdef VS_CLR\n"
+    "  vec4 vc = a_clr;\n"
+    "  vec4 c;\n"
+    "#ifdef CHAN_C_ENABLE\n"
+    "  vec3 n = normalize(u_nrmmtx * a_nrm);\n"
+    "  vec3 amb = CHAN_C_AMB.rgb;\n"
+    "  vec3 lit = amb;\n"
+    "  LIGHTS_CODE\n"
+    "  c.rgb = CHAN_C_MAT.rgb * clamp(lit, 0.0, 1.0);\n"
+    "#else\n"
+    "  c.rgb = CHAN_C_MAT.rgb;\n"
+    "#endif\n"
+    "  c.a = CHAN_A_MAT.a;\n"
+    "  v_clr = c;\n"
+    "#endif\n"
+    "}\n";
+
+/* what a TEV input is: a constant, or a value known to lie in [0, 1] */
+enum { TK_VAR, TK_ZERO, TK_ONE, TK_HALF };
+static int tev_ckind(int a, int has_tex, int has_ras) {
+    switch (a) {
+    case 8: case 9: return has_tex ? TK_VAR : TK_ONE;
+    case 10: case 11: return has_ras ? TK_VAR : TK_ZERO;
+    case 12: case 14: return TK_ONE;
+    case 13: return TK_HALF;
+    case 15: return TK_ZERO;
+    default: return TK_VAR;
+    }
+}
+static int tev_akind(int a, int has_tex, int has_ras) {
+    switch (a) {
+    case 4: return has_tex ? TK_VAR : TK_ONE;
+    case 5: return has_ras ? TK_VAR : TK_ZERO;
+    case 6: return TK_ONE;
+    case 7: return TK_ZERO;
+    default: return TK_VAR;
+    }
+}
+/* register a colour / alpha input reads (prev c0 c1 c2), -1 for none */
+static int tev_creg(int a) { return a < 8 ? a >> 1 : -1; }
+static int tev_areg(int a) { return a < 4 ? a : -1; }
+
+/* one folded TEV formula (d op mix(a, b, c) + bias) * scale into out;
+ * in01[] says which inputs are in [0, 1]; returns whether the result is */
+static int tev_fold(char *out, const char *const sx[4], const int kx[4], const int in01[4], int op, const char *bias,
+                    const char *scale, int scale_code, int bias_code, const char *zero) {
+    char m[256];
+    int km = TK_VAR, mi = 1, r01;
+    if (kx[2] == TK_ZERO || (kx[0] == kx[1] && kx[0] != TK_VAR) || !strcmp(sx[0], sx[1])) {
+        snprintf(m, sizeof(m), "%s", sx[0]); km = kx[0]; mi = in01[0];
+    } else if (kx[2] == TK_ONE) {
+        snprintf(m, sizeof(m), "%s", sx[1]); km = kx[1]; mi = in01[1];
+    } else if (kx[0] == TK_ZERO) {
+        if (kx[1] == TK_ONE) snprintf(m, sizeof(m), "%s", sx[2]);
+        else snprintf(m, sizeof(m), "(%s * %s)", sx[1], sx[2]);
+        mi = in01[1] && in01[2];
+    } else {
+        snprintf(m, sizeof(m), "mix(%s, %s, %s)", sx[0], sx[1], sx[2]);
+        mi = in01[0] && in01[1] && in01[2];
+    }
+    if (km == TK_ZERO) {
+        snprintf(out, 300, "(%s%s)%s", sx[3], bias, scale);
+        r01 = in01[3];
+    } else if (kx[3] == TK_ZERO) {
+        snprintf(out, 300, "(%s%s%s)%s", op ? "-" : "", m, bias, scale);
+        r01 = !op && mi;
+    } else {
+        snprintf(out, 300, "(%s %s %s%s)%s", sx[3], op ? "-" : "+", m, bias, scale);
+        r01 = 0;
+    }
+    (void)zero;
+    /* a bias, or a scale above 1, can leave [0, 1] */
+    return r01 && bias_code == 0 && (scale_code == 0 || scale_code == 3);
+}
+
 static ShaderEntry *get_shader_inner(void);
 static ShaderEntry *get_shader(void) {
     ShaderEntry *r;
@@ -677,6 +794,7 @@ static ShaderEntry *get_shader_inner(void) {
     ShaderEntry *e;
     char vs[8192], fs[8192], defs[1024];
     char *p;
+    int use_tex, use_fog, use_clr;
     build_key(key);
     for (i = 0; i < g_num_shaders; i++)
         if (memcmp(g_shaders[i].key, key, sizeof(key)) == 0) return &g_shaders[i];
@@ -705,11 +823,29 @@ static ShaderEntry *get_shader_inner(void) {
     }
     p += sprintf(p, "#define CHAN_C_MAT %s\n", gx.chan[0].mat_src ? "vc" : "u_mat");
     p += sprintf(p, "#define CHAN_A_MAT %s\n", gx.chan[1].mat_src ? "vc" : "u_mat");
+    if (g_tevfold < 0) {
+        const char *f = getenv("CWOC_TEVFOLD");
+        g_tevfold = !(f && f[0] == '0');
+        port_log("gx: TEV folding and unused varyings %s (CWOC_TEVFOLD)", g_tevfold ? "on" : "off");
+    }
+    use_tex = use_clr = 0;
+    use_fog = gx.fog_type != 0;
+    if (gx.num_tev == 0) use_clr = 1;
+    for (i = 0; i < gx.num_tev && i < MAX_TEV; i++) {
+        if (gx.tev[i].texmap != 0xFF && gx.texmap_valid[gx.tev[i].texmap & 7]) use_tex = 1;
+        if (gx.tev[i].channel != 0xFF) use_clr = 1;
+    }
+    if (g_tevfold) {
+        if (use_tex) p += sprintf(p, "#define VS_TEX 1\n");
+        if (use_fog) p += sprintf(p, "#define VS_FOG 1\n");
+        if (use_clr) p += sprintf(p, "#define VS_CLR 1\n");
+    }
     {
         /* insert defines after the GLSL header line(s) */
-        const char *body = strstr(VS_SRC, "attribute");
-        size_t hl = (size_t)(body - VS_SRC);
-        memcpy(vs, VS_SRC, hl);
+        const char *src = g_tevfold ? VS_SRC2 : VS_SRC;
+        const char *body = strstr(src, "attribute");
+        size_t hl = (size_t)(body - src);
+        memcpy(vs, src, hl);
         vs[hl] = 0;
         strcat(vs, defs);
         strcat(vs, body);
@@ -718,12 +854,16 @@ static ShaderEntry *get_shader_inner(void) {
     /* fragment shader: TEV */
     p = fs;
     p += sprintf(p, "%s", PORT_GLSL_HEADER);
-    p += sprintf(p, "varying vec4 v_clr;\nvarying vec2 v_tex;\nvarying float v_fog;\n");
+    if (!g_tevfold) p += sprintf(p, "varying vec4 v_clr;\nvarying vec2 v_tex;\nvarying float v_fog;\n");
+    else p += sprintf(p, "%s%s%s", use_clr ? "varying vec4 v_clr;\n" : "", use_tex ? "varying vec2 v_tex;\n" : "",
+                      use_fog ? "varying float v_fog;\n" : "");
     for (i = 0; i < MAX_TEV; i++) p += sprintf(p, "uniform sampler2D u_tex%d;\n", i);
     p += sprintf(p, "uniform vec2 u_alpharef;\nuniform vec3 u_fogcol;\n");
     p += sprintf(p, "void main() {\n  vec4 prev = vec4(1.0); vec4 c0 = vec4(0.0); vec4 c1 = vec4(0.0); vec4 c2 = vec4(0.0);\n"
                     "  vec4 tex; vec4 ras;\n");
     if (gx.num_tev == 0) p += sprintf(p, "  prev = v_clr;\n");
+    /* tev folding: registers known to hold values in [0, 1] (prev starts at 1, c0-c2 at 0) */
+    int fold_c01[4] = {1, 1, 1, 1}, fold_a01[4] = {1, 1, 1, 1};
     for (i = 0; i < gx.num_tev && i < MAX_TEV; i++) {
         const TevStage *t = &gx.tev[i];
         int has_tex = t->texmap != 0xFF && gx.texmap_valid[t->texmap & 7];
@@ -731,6 +871,35 @@ static ShaderEntry *get_shader_inner(void) {
         const char *bias_a = t->alpha_bias == 1 ? " + 0.5" : t->alpha_bias == 2 ? " - 0.5" : "";
         const char *scale_c = t->color_scale == 1 ? " * 2.0" : t->color_scale == 2 ? " * 4.0" : t->color_scale == 3 ? " * 0.5" : "";
         const char *scale_a = t->alpha_scale == 1 ? " * 2.0" : t->alpha_scale == 2 ? " * 4.0" : t->alpha_scale == 3 ? " * 0.5" : "";
+        if (g_tevfold) {
+            /* folded: constants in place, clamps only where the value can leave [0, 1] */
+            int has_ras = t->channel != 0xFF, k[4], r01[4], j, c01, a01;
+            const char *sx[4];
+            char rc[300], ra[300];
+            if (has_tex) p += sprintf(p, "  tex = texture2D(u_tex%d, v_tex);\n", i);
+            if (has_ras) p += sprintf(p, "  ras = v_clr;\n");
+            for (j = 0; j < 4; j++) {
+                int a = t->color_in[j], r = tev_creg(a);
+                k[j] = tev_ckind(a, has_tex, has_ras);
+                sx[j] = k[j] == TK_ONE ? "vec3(1.0)" : k[j] == TK_ZERO ? "vec3(0.0)" : color_arg_glsl(a, i == 0);
+                r01[j] = r < 0 ? 1 : (a & 1) ? fold_a01[r] : fold_c01[r]; /* odd: the register's alpha */
+            }
+            c01 = tev_fold(rc, sx, k, r01, t->color_op, bias_c, scale_c, t->color_scale, t->color_bias, "vec3(0.0)");
+            for (j = 0; j < 4; j++) {
+                int a = t->alpha_in[j], r = tev_areg(a);
+                k[j] = tev_akind(a, has_tex, has_ras);
+                sx[j] = k[j] == TK_ONE ? "1.0" : k[j] == TK_ZERO ? "0.0" : alpha_arg_glsl(a);
+                r01[j] = r < 0 ? 1 : fold_a01[r];
+            }
+            a01 = tev_fold(ra, sx, k, r01, t->alpha_op, bias_a, scale_a, t->alpha_scale, t->alpha_bias, "0.0");
+            p += sprintf(p, "  {\n    vec3 rc = %s%s%s;\n    float ra = %s%s%s;\n", t->color_clamp && !c01 ? "clamp(" : "", rc,
+                         t->color_clamp && !c01 ? ", 0.0, 1.0)" : "", t->alpha_clamp && !a01 ? "clamp(" : "", ra,
+                         t->alpha_clamp && !a01 ? ", 0.0, 1.0)" : "");
+            p += sprintf(p, "    %s.rgb = rc;\n    %s.a = ra;\n  }\n", reg_name(t->color_reg), reg_name(t->alpha_reg));
+            fold_c01[t->color_reg & 3] = t->color_clamp || c01;
+            fold_a01[t->alpha_reg & 3] = t->alpha_clamp || a01;
+            continue;
+        }
         if (has_tex) p += sprintf(p, "  tex = texture2D(u_tex%d, v_tex);\n", i);
         else p += sprintf(p, "  tex = vec4(1.0);\n");
         p += sprintf(p, "  ras = %s;\n", t->channel != 0xFF ? "v_clr" : "vec4(0.0)");
