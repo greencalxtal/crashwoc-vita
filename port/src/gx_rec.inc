@@ -243,6 +243,12 @@ static void dh_rec(int op, const void *p, size_t n) {
     g_dh_opn[g_dh_cur]++;
     dh_bytes(&o, 4);
     if (n) dh_bytes(p, n);
+    if (g_dh_frame == g_dh_calls_frame && n && n <= 64) { /* small records: their bytes too */
+        char hex[132];
+        size_t i;
+        for (i = 0; i < n; i++) snprintf(hex + 2 * i, 3, "%02x", ((const u8 *)p)[i]);
+        port_log("dhc-b %d %s", g_dh_calln - 1, hex);
+    }
 }
 /* EFB copy destinations (GXCopyTex/GXCopyDisp): their bytes are read back
  * from the GPU and depend on the render resolution, which the dynamic

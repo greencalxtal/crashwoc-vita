@@ -148,6 +148,13 @@ def main():
                 elif t == "ptr":
                     # EFB copy destinations by identity (gx_rec.inc dh_dst)
                     out.append("        t.%s = %s;" % (a, "dh_dst(%s, 1)" % a if a == "dest" else "dh_fp(%s, 16)" % a))
+            # what the emulation never reads (gx_gl.c): the ambient alpha (the
+            # shaders use CHAN_C_AMB.rgb; the game leaves it uninitialised,
+            # gslight.c) and the 4th column of the normal matrix (3x3 kept)
+            if name == "GXSetChanAmbColor":
+                out.append("        t.c.a = 0;")
+            if name == "GXLoadNrmMtxImm":
+                out.append("        t.m[0][3] = t.m[1][3] = t.m[2][3] = 0.0f;")
             out.append("        dh_rec(RECOP_%s, &t, sizeof(t));" % name)
             out.append("    }")
         else:

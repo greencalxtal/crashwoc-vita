@@ -308,6 +308,7 @@ void GXLoadNrmMtxImm(const float m[3][4], u32 id) {
         memset(&t, 0, sizeof(t));
         memcpy(r->m, m, sizeof(r->m));
         r->id = id;
+        t.m[0][3] = t.m[1][3] = t.m[2][3] = 0.0f;
         dh_rec(RECOP_GXLoadNrmMtxImm, &t, sizeof(t));
     }
     if (!g_rec_active) {
@@ -457,6 +458,7 @@ void GXSetChanAmbColor(int chan, GXColor c) {
         memset(&t, 0, sizeof(t));
         r->chan = chan;
         r->c = c;
+        t.c.a = 0;
         dh_rec(RECOP_GXSetChanAmbColor, &t, sizeof(t));
     }
     if (!g_rec_active) {
