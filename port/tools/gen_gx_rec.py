@@ -135,6 +135,23 @@ def main():
         proto = ", ".join(PARAM_C[t].format(a) for t, a in params) or "void"
         call = ", ".join(a for _, a in params)
         out.append("void %s(%s) {" % (name, proto))
+        # CWOC_DRAWHASH: the call as its record, pointers by what they point to
+        if params:
+            out.append("    if (DH_ON) {")
+            out.append("        Rec_%s t, *r = &t;" % name)
+            out.append("        memset(&t, 0, sizeof(t));")
+            for t, a in params:
+                out.append("        " + STORE_C.get(t, "r->{0} = {0};").format(a))
+            for t, a in params:
+                if t == "texobj":
+                    out.append("        dh_texobj(&t.%s);" % a)
+                elif t == "ptr":
+                    # EFB copy destinations by identity (gx_rec.inc dh_dst)
+                    out.append("        t.%s = %s;" % (a, "dh_dst(%s, 1)" % a if a == "dest" else "dh_fp(%s, 16)" % a))
+            out.append("        dh_rec(RECOP_%s, &t, sizeof(t));" % name)
+            out.append("    }")
+        else:
+            out.append("    if (DH_ON) dh_rec(RECOP_%s, NULL, 0);" % name)
         out.append("    if (!g_rec_active) {")
         out.append("        gxi_%s(%s);" % (name, call))
         out.append("        return;")

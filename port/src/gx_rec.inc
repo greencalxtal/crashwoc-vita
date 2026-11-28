@@ -182,6 +182,129 @@ typedef struct {
 typedef struct { int frame; } RecPresent;
 typedef struct { int maxq, nq; } RecQuads; /* + maxq * 4 PortQuadVtx (native particle quads) */
 
+/* ---- CWOC_DRAWHASH=1 (verification, with CWOC_FIXEDTIME=1 and recorded
+ * input): every GX call the game makes through these wrappers (op + its
+ * arguments, before the recording's redundant-setter drop, so the same with
+ * the GX thread on or off) is hashed, with the vertices of every GXBegin
+ * block, particle quads and the vertex data of the GS draws. One log line per
+ * presented frame, "dh <frame> <hash> <calls>", and every 30 frames
+ * "dhs <frame> <Crash x y z> <qseed> <fseed>" (port/src/game/port_state.c).
+ * scripts/drawhash_cmp.py compares two logs. Pointers are hashed by what
+ * they point to (a fingerprint of the first bytes), never by value: the
+ * addresses change between builds (LTO, other flags), the game's data does
+ * not. Two runs of one build must give the same lines; a change that keeps
+ * the game state and what it draws must too. ---- */
+static int g_dh_on = -1;
+static uint64_t g_dh_h = 1469598103934665603ull;
+static u32 g_dh_n;
+/* CWOC_DRAWHASH=2: also a hash per op ("dho" lines; the vertex data of the
+ * GXBegin blocks counts as op DH_OP_BLOCKDATA), to find which kind of call
+ * differs */
+#define DH_OPS 64
+#define DH_OP_BLOCKDATA 63
+#define DH_OP_DIVERTS 62 /* the vertex range of a DRAW_INDEXED */
+static int g_dh_cur;
+static u32 g_dh_oph[DH_OPS], g_dh_opn[DH_OPS];
+/* CWOC_DRAWHASH_CALLS=<frame>: in the frame presented as <frame>, one line
+ * per call ("dhc <i> <op> <hash of its bytes>"), to find the call that
+ * differs */
+static int g_dh_calls_frame = -1, g_dh_frame, g_dh_calln;
+static uint64_t g_dh_callh;
+static void dh_call_flush(void) {
+    if (g_dh_frame == g_dh_calls_frame && g_dh_calln)
+        port_log("dhc %d %d %016llx", g_dh_calln - 1, g_dh_cur, (unsigned long long)g_dh_callh);
+    g_dh_callh = 1469598103934665603ull;
+}
+static uint64_t dh_mix(uint64_t h, const u8 *b, size_t n) {
+    while (n >= 4) {
+        u32 w;
+        memcpy(&w, b, 4);
+        h = (h ^ w) * 1099511628211ull;
+        b += 4;
+        n -= 4;
+    }
+    while (n--) h = (h ^ *b++) * 1099511628211ull;
+    return h;
+}
+static void dh_bytes(const void *p, size_t n) {
+    g_dh_h = dh_mix(g_dh_h, (const u8 *)p, n);
+    if (g_dh_frame == g_dh_calls_frame) g_dh_callh = dh_mix(g_dh_callh, (const u8 *)p, n);
+    if (g_dh_on == 2) {
+        uint64_t h = dh_mix(g_dh_oph[g_dh_cur] ? g_dh_oph[g_dh_cur] : 2166136261u, (const u8 *)p, n);
+        g_dh_oph[g_dh_cur] = (u32)(h ^ (h >> 32));
+    }
+}
+static void dh_rec(int op, const void *p, size_t n) {
+    u32 o = (u32)op;
+    g_dh_n++;
+    dh_call_flush();
+    g_dh_calln++;
+    g_dh_cur = op >= 0 && op < DH_OPS ? op : 0;
+    g_dh_opn[g_dh_cur]++;
+    dh_bytes(&o, 4);
+    if (n) dh_bytes(p, n);
+}
+/* EFB copy destinations (GXCopyTex/GXCopyDisp): their bytes are read back
+ * from the GPU and depend on the render resolution, which the dynamic
+ * resolution picks from timings. Hashed by identity (order of first use),
+ * and so are the textures that show them. */
+static const void *g_dh_dst[64];
+static int g_dh_ndst;
+static void *dh_dst(const void *p, int add) {
+    int i;
+    if (!p) return NULL;
+    for (i = 0; i < g_dh_ndst; i++)
+        if (g_dh_dst[i] == p) return (void *)(uintptr_t)(0xD0000000u + i);
+    if (!add || g_dh_ndst == 64) return NULL;
+    g_dh_dst[g_dh_ndst] = p;
+    return (void *)(uintptr_t)(0xD0000000u + g_dh_ndst++);
+}
+/* a pointer argument: replaced by a fingerprint of the first bytes it points to */
+static void *dh_fp(const void *p, size_t n) {
+    const u8 *b = (const u8 *)p;
+    u32 h = 2166136261u;
+    size_t i;
+    if (!p) return NULL;
+    for (i = 0; i < n; i++) h = (h ^ b[i]) * 16777619u;
+    return (void *)(uintptr_t)(h | 1u);
+}
+static void dh_texobj(PortTexObj *t) {
+    void *d = dh_dst(t->image, 0);
+    t->image = d ? d : dh_fp(t->image, 32);
+}
+static void dh_frame(int frame) {
+    dh_call_flush();
+    g_dh_calln = 0;
+    port_log("dh %d %016llx %u", frame, (unsigned long long)g_dh_h, g_dh_n);
+    if (g_dh_on == 2) {
+        char buf[960];
+        int i, o = snprintf(buf, sizeof(buf), "dho %d", frame);
+        for (i = 0; i < DH_OPS && o < (int)sizeof(buf) - 24; i++)
+            if (g_dh_opn[i] || g_dh_oph[i]) o += snprintf(buf + o, sizeof(buf) - o, " %d:%x:%u", i, g_dh_oph[i], g_dh_opn[i]);
+        port_log("%s", buf);
+        memset(g_dh_oph, 0, sizeof(g_dh_oph));
+        memset(g_dh_opn, 0, sizeof(g_dh_opn));
+    }
+    if (frame % 30 == 0) {
+        extern void port_game_state(float pos[3], u32 *qseed, u32 *fseed);
+        float pos[3];
+        u32 q, f, pb[3];
+        port_game_state(pos, &q, &f);
+        memcpy(pb, pos, sizeof(pb));
+        port_log("dhs %d %08x %08x %08x %04x %08x (%.3f %.3f %.3f)", frame, pb[0], pb[1], pb[2], q, f, pos[0], pos[1],
+                 pos[2]);
+    }
+    g_dh_h = 1469598103934665603ull;
+    g_dh_n = 0;
+    g_dh_frame = frame + 1;
+}
+static void dh_init(void) {
+    const char *e = getenv("CWOC_DRAWHASH");
+    g_dh_on = e && e[0] && e[0] != '0' ? (e[0] == '2' ? 2 : 1) : 0;
+    if (getenv("CWOC_DRAWHASH_CALLS")) g_dh_calls_frame = atoi(getenv("CWOC_DRAWHASH_CALLS"));
+    if (g_dh_on) port_log("drawhash: on (CWOC_DRAWHASH=%d, calls of frame %d)", g_dh_on, g_dh_calls_frame);
+}
+#define DH_ON (g_dh_on > 0 || (g_dh_on < 0 && (dh_init(), g_dh_on > 0)))
 /* redundant state setters dropped while recording (gen_gx_rec.py DEDUP):
  * which shadows hold a recorded call, reset when a recorded pass starts */
 static u32 g_rec_dd;
@@ -189,7 +312,56 @@ unsigned g_rec_ddn;
 #define GX_REC_BODY
 #include "gx_rec_gen.h"
 
+_Static_assert(DH_OP_QUADS == RECOP_QUADS, "DH_OP_QUADS");
+_Static_assert(RECOP_N <= DH_OP_BLOCKDATA, "DH_OPS");
+/* indexed GS draws: the indices and the vertex range they use */
+static void dh_draw_indexed(int strips, const short *idx, u32 count, const void *verts, int constcol, u32 col) {
+    int t[4] = { strips, (int)count, constcol, (int)col };
+    int mn = 0x7FFF, mx = -1;
+    u32 i;
+    dh_rec(RECOP_DRAW_INDEXED, t, sizeof(t));
+    if (!idx || !count) return;
+    dh_bytes(idx, (size_t)count * 2);
+    /* strips: each strip is its length, then its indices (as the draw reads them) */
+    for (i = 0; i < count;) {
+        u32 n = strips ? (u32)(u16)idx[i++] : count, e;
+        if (strips && n > count - i) n = count - i;
+        for (e = i + n; i < e; i++) {
+            int s = (short)idx[i];
+            if (s < mn) mn = s;
+            if (s > mx) mx = s;
+        }
+    }
+    g_dh_cur = DH_OP_DIVERTS;
+    if (g_dh_frame == g_dh_calls_frame) port_log("dhc-di count %u range %d..%d", count, mn, mx);
+    if (verts && mx >= mn && mn >= 0)
+        dh_bytes((const PortGSVertex *)verts + mn, (size_t)(mx - mn + 1) * sizeof(PortGSVertex));
+}
+/* skinned draws: indices, skin matrices, blend shape output (the source
+ * vertices are the model's: a fingerprint) */
+static void dh_skin_draw(int n, const short *idx, const void *srcverts, const void *blendsrc, const float *skinmtx,
+                         float one, int lit, u32 constcol) {
+    int t[5] = { n, lit, (int)constcol, 0, (int)(uintptr_t)dh_fp(srcverts, 32) };
+    memcpy(&t[3], &one, 4);
+    dh_rec(RECOP_SKIN_DRAW, t, sizeof(t));
+    if (skinmtx) dh_bytes(skinmtx, sizeof(((RecSkinDraw *)0)->mtx));
+    if (n > 0 && idx) {
+        int i, mn = 0x7FFF, mx = -1;
+        dh_bytes(idx, (size_t)n * 2);
+        if (blendsrc) {
+            for (i = 0; i < n; i++) {
+                int s = (short)idx[i];
+                if (s < mn) mn = s;
+                if (s > mx) mx = s;
+            }
+            if (mx >= mn && mn >= 0) dh_bytes((const PortVec3 *)blendsrc + mn, (size_t)(mx - mn + 1) * sizeof(PortVec3));
+        }
+    }
+}
+
+
 void GXClearVtxDesc(void) {
+    if (DH_ON) dh_rec(RECOP_GXClearVtxDesc, NULL, 0);
     if (!g_rec_active) { gxi_GXClearVtxDesc(); return; }
     memset(g_rsh_desc, 0, sizeof(g_rsh_desc));
     g_rsh_desc[GX_VA_POS] = GX_DIRECT;
@@ -200,6 +372,7 @@ void GXClearVtxDesc(void) {
 typedef struct { int attr, type; } Rec_GXSetVtxDesc;
 void GXSetVtxDesc(int attr, int type) {
     Rec_GXSetVtxDesc *r;
+    if (DH_ON) { Rec_GXSetVtxDesc t = { attr, type }; dh_rec(RECOP_GXSetVtxDesc, &t, sizeof(t)); }
     if (!g_rec_active) { gxi_GXSetVtxDesc(attr, type); return; }
     if (attr >= 0 && attr < GX_VA_MAX_ATTR) g_rsh_desc[attr] = type;
     r = rec_alloc(RECOP_GXSetVtxDesc, sizeof(*r));
@@ -211,6 +384,12 @@ void GXSetVtxDesc(int attr, int type) {
 typedef struct { int vtxfmt, attr, cnt, type; u8 frac; } Rec_GXSetVtxAttrFmt;
 void GXSetVtxAttrFmt(int vtxfmt, int attr, int cnt, int type, u8 frac) {
     Rec_GXSetVtxAttrFmt *r;
+    if (DH_ON) {
+        Rec_GXSetVtxAttrFmt t;
+        memset(&t, 0, sizeof(t));
+        t.vtxfmt = vtxfmt; t.attr = attr; t.cnt = cnt; t.type = type; t.frac = frac;
+        dh_rec(RECOP_GXSetVtxAttrFmt, &t, sizeof(t));
+    }
     if (!g_rec_active) { gxi_GXSetVtxAttrFmt(vtxfmt, attr, cnt, type, frac); return; }
     if (vtxfmt >= 0 && vtxfmt < MAX_VTXFMT && attr >= 0 && attr < GX_VA_MAX_ATTR) {
         g_rsh_fmt[vtxfmt][attr].cnt = cnt;
@@ -230,6 +409,7 @@ void GXSetVtxAttrFmt(int vtxfmt, int attr, int cnt, int type, u8 frac) {
 void GXBegin(int prim, int vtxfmt, u16 nverts) {
     int vs, need;
     RecBlock *b;
+    if (DH_ON) { int t[3] = { prim, vtxfmt, nverts }; dh_rec(RECOP_BLOCK, t, sizeof(t)); }
     if (!g_rec_active) { gxi_GXBegin(prim, vtxfmt, nverts); return; }
     if (g_rec_inblock) rec_block_abort();
     vs = rec_vtx_size(vtxfmt & 7);
@@ -252,6 +432,11 @@ void GXBegin(int prim, int vtxfmt, u16 nverts) {
 /* all the vertices of the block arrived (or data outside a block) */
 static void rec_fifo_end(void) {
     if (g_rec_inblock && port_gx_wp >= port_gx_end) {
+        if (g_dh_on > 0) {
+            RecBlock *b = (RecBlock *)(g_rec + g_rec_block);
+            g_dh_cur = DH_OP_BLOCKDATA;
+            dh_bytes(b + 1, (size_t)b->need);
+        }
         g_rec_inblock = 0;
         rec_commit();
     }
@@ -301,6 +486,7 @@ static void rec_replay_block(const RecBlock *b) {
 
 void port_gs_draw_indexed(int strips, const short *idx, u32 count, const void *verts, int constcol, u32 col) {
     RecDrawIndexed *r;
+    if (DH_ON) dh_draw_indexed(strips, idx, count, verts, constcol, col);
     if (!g_rec_active) { gxi_port_gs_draw_indexed(strips, idx, count, verts, constcol, col); return; }
     r = rec_alloc(RECOP_DRAW_INDEXED, sizeof(*r));
     r->copied = 0;
@@ -366,6 +552,11 @@ static void rec_replay_draw_indexed(const RecDrawIndexed *r) {
 
 void port_gs_draw_tskin(const void *vertlist, int n, const void *srcverts, const short *idx) {
     RecDrawTSkin *r;
+    if (DH_ON) {
+        int t[2] = { n, (int)(uintptr_t)dh_fp(srcverts, 32) };
+        dh_rec(RECOP_DRAW_TSKIN, t, sizeof(t));
+        if (n > 0) { dh_bytes(vertlist, (size_t)n * sizeof(PortGSVertexNorm)); if (idx) dh_bytes(idx, (size_t)n * 2); }
+    }
     if (!g_rec_active) { gxi_port_gs_draw_tskin(vertlist, n, srcverts, idx); return; }
     if (n <= 0) return;
     r = rec_alloc(RECOP_DRAW_TSKIN, (u32)sizeof(*r) + (u32)n * sizeof(PortGSVertexNorm));
@@ -380,6 +571,7 @@ void port_gs_skin_draw(int n, const short *idx, const void *srcverts, const void
                        float one, int lit, u32 constcol) {
     RecSkinDraw *r;
     int bmin = 0, bn = 0;
+    if (DH_ON) dh_skin_draw(n, idx, srcverts, blendsrc, skinmtx, one, lit, constcol);
     if (!g_rec_active) { gxi_port_gs_skin_draw(n, idx, srcverts, blendsrc, skinmtx, one, lit, constcol); return; }
     if (blendsrc != NULL && n > 0) { /* blend shape output: a scratch buffer */
         int i, mn = 0x7FFF, mx = -1;
@@ -489,6 +681,7 @@ void port_gx_rec_all(int on) {
 }
 
 void port_gx_present(int frame) {
+    if (DH_ON) dh_frame(frame);
     if (g_rec_tail && g_rec_active && !g_rec_tail_presented) {
         RecPresent *r = rec_alloc(RECOP_PRESENT, sizeof(*r));
         r->frame = frame;

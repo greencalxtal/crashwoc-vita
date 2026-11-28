@@ -230,6 +230,10 @@ static volatile const char *g_ws_game = "-", *g_ws_rt = "-", *g_ws_gx = "-";
 static int g_rec_bypass;  /* replaying a copied draw: no index cache, no deferred copy */
 static void rec_fifo_end(void);
 static void rec_init(void);
+static int g_dh_on;                             /* CWOC_DRAWHASH (gx_rec.inc) */
+static int g_dh_cur;
+static void dh_bytes(const void *p, size_t n);
+static void dh_rec(int op, const void *p, size_t n);
 
 void port_gx_fifo_end(void) {
     if (g_rec_active) { /* game thread, recording: the block lives in its record */
@@ -238,7 +242,10 @@ void port_gx_fifo_end(void) {
     }
     if (g_in_begin) {
         g_fifo_len = (int)(port_gx_wp - g_fifo);
-        if (g_fifo_len >= g_need) gx_block_done();
+        if (g_fifo_len >= g_need) {
+            if (g_dh_on > 0) { g_dh_cur = 63; dh_bytes(g_fifo, (size_t)g_need); } /* DH_OP_BLOCKDATA */
+            gx_block_done();
+        }
     } else {
         port_gx_wp = g_fifo; /* data outside GXBegin/GXEnd: drop */
     }
@@ -4437,7 +4444,10 @@ static void rec_quads_end(int nq);
 static PortQuadVtx *quads_begin_impl(int maxq);
 static void quads_end_impl(int nq);
 static int g_rec_quads_open; /* game thread: port_gx_quads_begin handed out a record */
-PortQuadVtx *port_gx_quads_begin(int maxq) {
+#define DH_OP_QUADS 12 /* = RECOP_QUADS (gx_rec.inc checks) */
+static PortQuadVtx *g_dh_quads; /* CWOC_DRAWHASH: the quads handed out */
+static int g_dh_quads_max;
+static PortQuadVtx *quads_begin_pub(int maxq) {
     if (g_psdirect < 0) g_psdirect = !(getenv("CWOC_PSDIRECT") && getenv("CWOC_PSDIRECT")[0] == '0');
     if (!g_psdirect || maxq <= 0 || maxq * 4 > 65535) return NULL;
     if (g_rec_active) {
@@ -4447,7 +4457,23 @@ PortQuadVtx *port_gx_quads_begin(int maxq) {
     }
     return quads_begin_impl(maxq);
 }
+PortQuadVtx *port_gx_quads_begin(int maxq) {
+    PortQuadVtx *v = quads_begin_pub(maxq);
+    if (g_dh_on > 0) {
+        int t[2] = { maxq, v != NULL };
+        dh_rec(DH_OP_QUADS, t, sizeof(t));
+        g_dh_quads = v;
+        g_dh_quads_max = maxq;
+    }
+    return v;
+}
 void port_gx_quads_end(int nq) {
+    if (g_dh_on > 0 && g_dh_quads) {
+        int n = nq < g_dh_quads_max ? nq : g_dh_quads_max;
+        dh_rec(DH_OP_QUADS, &nq, sizeof(nq));
+        if (n > 0) dh_bytes(g_dh_quads, (size_t)n * 4 * sizeof(PortQuadVtx));
+        g_dh_quads = NULL;
+    }
     if (g_rec_quads_open) {
         g_rec_quads_open = 0;
         rec_quads_end(nq);

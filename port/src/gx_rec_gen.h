@@ -224,6 +224,15 @@ static Rec_GXSetBlendMode g_rdd_GXSetBlendMode; /* last recorded call (bit 9 of 
 static Rec_GXSetZMode g_rdd_GXSetZMode; /* last recorded call (bit 10 of g_rec_dd) */
 static Rec_GXSetCullMode g_rdd_GXSetCullMode; /* last recorded call (bit 11 of g_rec_dd) */
 void GXSetArray(int attr, void *base, u8 stride) {
+    if (DH_ON) {
+        Rec_GXSetArray t, *r = &t;
+        memset(&t, 0, sizeof(t));
+        r->attr = attr;
+        r->base = base;
+        r->stride = stride;
+        t.base = dh_fp(base, 16);
+        dh_rec(RECOP_GXSetArray, &t, sizeof(t));
+    }
     if (!g_rec_active) {
         gxi_GXSetArray(attr, base, stride);
         return;
@@ -237,6 +246,7 @@ void GXSetArray(int attr, void *base, u8 stride) {
     rec_commit();
 }
 void GXInvalidateVtxCache(void) {
+    if (DH_ON) dh_rec(RECOP_GXInvalidateVtxCache, NULL, 0);
     if (!g_rec_active) {
         gxi_GXInvalidateVtxCache();
         return;
@@ -245,6 +255,14 @@ void GXInvalidateVtxCache(void) {
     rec_commit();
 }
 void GXLoadTexObj(void *obj, int map) {
+    if (DH_ON) {
+        Rec_GXLoadTexObj t, *r = &t;
+        memset(&t, 0, sizeof(t));
+        memcpy(&r->obj, obj, sizeof(r->obj));
+        r->map = map;
+        dh_texobj(&t.obj);
+        dh_rec(RECOP_GXLoadTexObj, &t, sizeof(t));
+    }
     if (!g_rec_active) {
         gxi_GXLoadTexObj(obj, map);
         return;
@@ -257,6 +275,7 @@ void GXLoadTexObj(void *obj, int map) {
     rec_commit();
 }
 void GXInvalidateTexAll(void) {
+    if (DH_ON) dh_rec(RECOP_GXInvalidateTexAll, NULL, 0);
     if (!g_rec_active) {
         gxi_GXInvalidateTexAll();
         return;
@@ -265,6 +284,13 @@ void GXInvalidateTexAll(void) {
     rec_commit();
 }
 void GXLoadPosMtxImm(const float m[3][4], u32 id) {
+    if (DH_ON) {
+        Rec_GXLoadPosMtxImm t, *r = &t;
+        memset(&t, 0, sizeof(t));
+        memcpy(r->m, m, sizeof(r->m));
+        r->id = id;
+        dh_rec(RECOP_GXLoadPosMtxImm, &t, sizeof(t));
+    }
     if (!g_rec_active) {
         gxi_GXLoadPosMtxImm(m, id);
         return;
@@ -277,6 +303,13 @@ void GXLoadPosMtxImm(const float m[3][4], u32 id) {
     rec_commit();
 }
 void GXLoadNrmMtxImm(const float m[3][4], u32 id) {
+    if (DH_ON) {
+        Rec_GXLoadNrmMtxImm t, *r = &t;
+        memset(&t, 0, sizeof(t));
+        memcpy(r->m, m, sizeof(r->m));
+        r->id = id;
+        dh_rec(RECOP_GXLoadNrmMtxImm, &t, sizeof(t));
+    }
     if (!g_rec_active) {
         gxi_GXLoadNrmMtxImm(m, id);
         return;
@@ -289,6 +322,14 @@ void GXLoadNrmMtxImm(const float m[3][4], u32 id) {
     rec_commit();
 }
 void GXLoadTexMtxImm(const float m[3][4], u32 id, int type) {
+    if (DH_ON) {
+        Rec_GXLoadTexMtxImm t, *r = &t;
+        memset(&t, 0, sizeof(t));
+        memcpy(r->m, m, sizeof(r->m));
+        r->id = id;
+        r->type = type;
+        dh_rec(RECOP_GXLoadTexMtxImm, &t, sizeof(t));
+    }
     if (!g_rec_active) {
         gxi_GXLoadTexMtxImm(m, id, type);
         return;
@@ -302,6 +343,12 @@ void GXLoadTexMtxImm(const float m[3][4], u32 id, int type) {
     rec_commit();
 }
 void GXSetCurrentMtx(u32 id) {
+    if (DH_ON) {
+        Rec_GXSetCurrentMtx t, *r = &t;
+        memset(&t, 0, sizeof(t));
+        r->id = id;
+        dh_rec(RECOP_GXSetCurrentMtx, &t, sizeof(t));
+    }
     if (!g_rec_active) {
         gxi_GXSetCurrentMtx(id);
         return;
@@ -322,6 +369,13 @@ void GXSetCurrentMtx(u32 id) {
     rec_commit();
 }
 void GXSetProjection(const float m[4][4], int type) {
+    if (DH_ON) {
+        Rec_GXSetProjection t, *r = &t;
+        memset(&t, 0, sizeof(t));
+        memcpy(r->m, m, sizeof(r->m));
+        r->type = type;
+        dh_rec(RECOP_GXSetProjection, &t, sizeof(t));
+    }
     if (!g_rec_active) {
         gxi_GXSetProjection(m, type);
         return;
@@ -334,6 +388,12 @@ void GXSetProjection(const float m[4][4], int type) {
     rec_commit();
 }
 void GXSetNumChans(u8 n) {
+    if (DH_ON) {
+        Rec_GXSetNumChans t, *r = &t;
+        memset(&t, 0, sizeof(t));
+        r->n = n;
+        dh_rec(RECOP_GXSetNumChans, &t, sizeof(t));
+    }
     if (!g_rec_active) {
         gxi_GXSetNumChans(n);
         return;
@@ -354,6 +414,18 @@ void GXSetNumChans(u8 n) {
     rec_commit();
 }
 void GXSetChanCtrl(int chan, u8 enable, int amb_src, int mat_src, u32 light_mask, int diff_fn, int attn_fn) {
+    if (DH_ON) {
+        Rec_GXSetChanCtrl t, *r = &t;
+        memset(&t, 0, sizeof(t));
+        r->chan = chan;
+        r->enable = enable;
+        r->amb_src = amb_src;
+        r->mat_src = mat_src;
+        r->light_mask = light_mask;
+        r->diff_fn = diff_fn;
+        r->attn_fn = attn_fn;
+        dh_rec(RECOP_GXSetChanCtrl, &t, sizeof(t));
+    }
     if (!g_rec_active) {
         gxi_GXSetChanCtrl(chan, enable, amb_src, mat_src, light_mask, diff_fn, attn_fn);
         return;
@@ -380,6 +452,13 @@ void GXSetChanCtrl(int chan, u8 enable, int amb_src, int mat_src, u32 light_mask
     rec_commit();
 }
 void GXSetChanAmbColor(int chan, GXColor c) {
+    if (DH_ON) {
+        Rec_GXSetChanAmbColor t, *r = &t;
+        memset(&t, 0, sizeof(t));
+        r->chan = chan;
+        r->c = c;
+        dh_rec(RECOP_GXSetChanAmbColor, &t, sizeof(t));
+    }
     if (!g_rec_active) {
         gxi_GXSetChanAmbColor(chan, c);
         return;
@@ -401,6 +480,13 @@ void GXSetChanAmbColor(int chan, GXColor c) {
     rec_commit();
 }
 void GXSetChanMatColor(int chan, GXColor c) {
+    if (DH_ON) {
+        Rec_GXSetChanMatColor t, *r = &t;
+        memset(&t, 0, sizeof(t));
+        r->chan = chan;
+        r->c = c;
+        dh_rec(RECOP_GXSetChanMatColor, &t, sizeof(t));
+    }
     if (!g_rec_active) {
         gxi_GXSetChanMatColor(chan, c);
         return;
@@ -422,6 +508,13 @@ void GXSetChanMatColor(int chan, GXColor c) {
     rec_commit();
 }
 void GXLoadLightObjImm(void *obj, u32 light) {
+    if (DH_ON) {
+        Rec_GXLoadLightObjImm t, *r = &t;
+        memset(&t, 0, sizeof(t));
+        memcpy(&r->obj, obj, sizeof(r->obj));
+        r->light = light;
+        dh_rec(RECOP_GXLoadLightObjImm, &t, sizeof(t));
+    }
     if (!g_rec_active) {
         gxi_GXLoadLightObjImm(obj, light);
         return;
@@ -434,6 +527,12 @@ void GXLoadLightObjImm(void *obj, u32 light) {
     rec_commit();
 }
 void GXSetNumTevStages(u8 n) {
+    if (DH_ON) {
+        Rec_GXSetNumTevStages t, *r = &t;
+        memset(&t, 0, sizeof(t));
+        r->n = n;
+        dh_rec(RECOP_GXSetNumTevStages, &t, sizeof(t));
+    }
     if (!g_rec_active) {
         gxi_GXSetNumTevStages(n);
         return;
@@ -454,6 +553,12 @@ void GXSetNumTevStages(u8 n) {
     rec_commit();
 }
 void GXSetNumTexGens(u8 n) {
+    if (DH_ON) {
+        Rec_GXSetNumTexGens t, *r = &t;
+        memset(&t, 0, sizeof(t));
+        r->n = n;
+        dh_rec(RECOP_GXSetNumTexGens, &t, sizeof(t));
+    }
     if (!g_rec_active) {
         gxi_GXSetNumTexGens(n);
         return;
@@ -474,6 +579,17 @@ void GXSetNumTexGens(u8 n) {
     rec_commit();
 }
 void GXSetTexCoordGen2(int dst, int func, int src, u32 mtx, u8 normalize, u32 postmtx) {
+    if (DH_ON) {
+        Rec_GXSetTexCoordGen2 t, *r = &t;
+        memset(&t, 0, sizeof(t));
+        r->dst = dst;
+        r->func = func;
+        r->src = src;
+        r->mtx = mtx;
+        r->normalize = normalize;
+        r->postmtx = postmtx;
+        dh_rec(RECOP_GXSetTexCoordGen2, &t, sizeof(t));
+    }
     if (!g_rec_active) {
         gxi_GXSetTexCoordGen2(dst, func, src, mtx, normalize, postmtx);
         return;
@@ -490,6 +606,15 @@ void GXSetTexCoordGen2(int dst, int func, int src, u32 mtx, u8 normalize, u32 po
     rec_commit();
 }
 void GXSetTevOrder(int stage, int coord, int map, int color) {
+    if (DH_ON) {
+        Rec_GXSetTevOrder t, *r = &t;
+        memset(&t, 0, sizeof(t));
+        r->stage = stage;
+        r->coord = coord;
+        r->map = map;
+        r->color = color;
+        dh_rec(RECOP_GXSetTevOrder, &t, sizeof(t));
+    }
     if (!g_rec_active) {
         gxi_GXSetTevOrder(stage, coord, map, color);
         return;
@@ -504,6 +629,16 @@ void GXSetTevOrder(int stage, int coord, int map, int color) {
     rec_commit();
 }
 void GXSetTevColorIn(int stage, int a, int b, int c, int d) {
+    if (DH_ON) {
+        Rec_GXSetTevColorIn t, *r = &t;
+        memset(&t, 0, sizeof(t));
+        r->stage = stage;
+        r->a = a;
+        r->b = b;
+        r->c = c;
+        r->d = d;
+        dh_rec(RECOP_GXSetTevColorIn, &t, sizeof(t));
+    }
     if (!g_rec_active) {
         gxi_GXSetTevColorIn(stage, a, b, c, d);
         return;
@@ -519,6 +654,16 @@ void GXSetTevColorIn(int stage, int a, int b, int c, int d) {
     rec_commit();
 }
 void GXSetTevAlphaIn(int stage, int a, int b, int c, int d) {
+    if (DH_ON) {
+        Rec_GXSetTevAlphaIn t, *r = &t;
+        memset(&t, 0, sizeof(t));
+        r->stage = stage;
+        r->a = a;
+        r->b = b;
+        r->c = c;
+        r->d = d;
+        dh_rec(RECOP_GXSetTevAlphaIn, &t, sizeof(t));
+    }
     if (!g_rec_active) {
         gxi_GXSetTevAlphaIn(stage, a, b, c, d);
         return;
@@ -534,6 +679,17 @@ void GXSetTevAlphaIn(int stage, int a, int b, int c, int d) {
     rec_commit();
 }
 void GXSetTevColorOp(int stage, int op, int bias, int scale, int clamp, int reg) {
+    if (DH_ON) {
+        Rec_GXSetTevColorOp t, *r = &t;
+        memset(&t, 0, sizeof(t));
+        r->stage = stage;
+        r->op = op;
+        r->bias = bias;
+        r->scale = scale;
+        r->clamp = clamp;
+        r->reg = reg;
+        dh_rec(RECOP_GXSetTevColorOp, &t, sizeof(t));
+    }
     if (!g_rec_active) {
         gxi_GXSetTevColorOp(stage, op, bias, scale, clamp, reg);
         return;
@@ -550,6 +706,17 @@ void GXSetTevColorOp(int stage, int op, int bias, int scale, int clamp, int reg)
     rec_commit();
 }
 void GXSetTevAlphaOp(int stage, int op, int bias, int scale, int clamp, int reg) {
+    if (DH_ON) {
+        Rec_GXSetTevAlphaOp t, *r = &t;
+        memset(&t, 0, sizeof(t));
+        r->stage = stage;
+        r->op = op;
+        r->bias = bias;
+        r->scale = scale;
+        r->clamp = clamp;
+        r->reg = reg;
+        dh_rec(RECOP_GXSetTevAlphaOp, &t, sizeof(t));
+    }
     if (!g_rec_active) {
         gxi_GXSetTevAlphaOp(stage, op, bias, scale, clamp, reg);
         return;
@@ -566,6 +733,13 @@ void GXSetTevAlphaOp(int stage, int op, int bias, int scale, int clamp, int reg)
     rec_commit();
 }
 void GXSetTevOp(int stage, int mode) {
+    if (DH_ON) {
+        Rec_GXSetTevOp t, *r = &t;
+        memset(&t, 0, sizeof(t));
+        r->stage = stage;
+        r->mode = mode;
+        dh_rec(RECOP_GXSetTevOp, &t, sizeof(t));
+    }
     if (!g_rec_active) {
         gxi_GXSetTevOp(stage, mode);
         return;
@@ -578,6 +752,13 @@ void GXSetTevOp(int stage, int mode) {
     rec_commit();
 }
 void GXSetTevColor(int reg, GXColor c) {
+    if (DH_ON) {
+        Rec_GXSetTevColor t, *r = &t;
+        memset(&t, 0, sizeof(t));
+        r->reg = reg;
+        r->c = c;
+        dh_rec(RECOP_GXSetTevColor, &t, sizeof(t));
+    }
     if (!g_rec_active) {
         gxi_GXSetTevColor(reg, c);
         return;
@@ -590,6 +771,16 @@ void GXSetTevColor(int reg, GXColor c) {
     rec_commit();
 }
 void GXSetAlphaCompare(int comp0, u8 ref0, int op, int comp1, u8 ref1) {
+    if (DH_ON) {
+        Rec_GXSetAlphaCompare t, *r = &t;
+        memset(&t, 0, sizeof(t));
+        r->comp0 = comp0;
+        r->ref0 = ref0;
+        r->op = op;
+        r->comp1 = comp1;
+        r->ref1 = ref1;
+        dh_rec(RECOP_GXSetAlphaCompare, &t, sizeof(t));
+    }
     if (!g_rec_active) {
         gxi_GXSetAlphaCompare(comp0, ref0, op, comp1, ref1);
         return;
@@ -614,6 +805,17 @@ void GXSetAlphaCompare(int comp0, u8 ref0, int op, int comp1, u8 ref1) {
     rec_commit();
 }
 void GXSetFog(int type, f32 startz, f32 endz, f32 nearz, f32 farz, GXColor color) {
+    if (DH_ON) {
+        Rec_GXSetFog t, *r = &t;
+        memset(&t, 0, sizeof(t));
+        r->type = type;
+        r->startz = startz;
+        r->endz = endz;
+        r->nearz = nearz;
+        r->farz = farz;
+        r->color = color;
+        dh_rec(RECOP_GXSetFog, &t, sizeof(t));
+    }
     if (!g_rec_active) {
         gxi_GXSetFog(type, startz, endz, nearz, farz, color);
         return;
@@ -639,6 +841,15 @@ void GXSetFog(int type, f32 startz, f32 endz, f32 nearz, f32 farz, GXColor color
     rec_commit();
 }
 void GXSetBlendMode(int type, int src, int dst, int op) {
+    if (DH_ON) {
+        Rec_GXSetBlendMode t, *r = &t;
+        memset(&t, 0, sizeof(t));
+        r->type = type;
+        r->src = src;
+        r->dst = dst;
+        r->op = op;
+        dh_rec(RECOP_GXSetBlendMode, &t, sizeof(t));
+    }
     if (!g_rec_active) {
         gxi_GXSetBlendMode(type, src, dst, op);
         return;
@@ -662,6 +873,14 @@ void GXSetBlendMode(int type, int src, int dst, int op) {
     rec_commit();
 }
 void GXSetZMode(u8 enable, int func, u8 update) {
+    if (DH_ON) {
+        Rec_GXSetZMode t, *r = &t;
+        memset(&t, 0, sizeof(t));
+        r->enable = enable;
+        r->func = func;
+        r->update = update;
+        dh_rec(RECOP_GXSetZMode, &t, sizeof(t));
+    }
     if (!g_rec_active) {
         gxi_GXSetZMode(enable, func, update);
         return;
@@ -684,6 +903,12 @@ void GXSetZMode(u8 enable, int func, u8 update) {
     rec_commit();
 }
 void GXSetZCompLoc(u8 before_tex) {
+    if (DH_ON) {
+        Rec_GXSetZCompLoc t, *r = &t;
+        memset(&t, 0, sizeof(t));
+        r->before_tex = before_tex;
+        dh_rec(RECOP_GXSetZCompLoc, &t, sizeof(t));
+    }
     if (!g_rec_active) {
         gxi_GXSetZCompLoc(before_tex);
         return;
@@ -695,6 +920,12 @@ void GXSetZCompLoc(u8 before_tex) {
     rec_commit();
 }
 void GXSetAlphaUpdate(u8 enable) {
+    if (DH_ON) {
+        Rec_GXSetAlphaUpdate t, *r = &t;
+        memset(&t, 0, sizeof(t));
+        r->enable = enable;
+        dh_rec(RECOP_GXSetAlphaUpdate, &t, sizeof(t));
+    }
     if (!g_rec_active) {
         gxi_GXSetAlphaUpdate(enable);
         return;
@@ -706,6 +937,12 @@ void GXSetAlphaUpdate(u8 enable) {
     rec_commit();
 }
 void GXSetColorUpdate(u8 enable) {
+    if (DH_ON) {
+        Rec_GXSetColorUpdate t, *r = &t;
+        memset(&t, 0, sizeof(t));
+        r->enable = enable;
+        dh_rec(RECOP_GXSetColorUpdate, &t, sizeof(t));
+    }
     if (!g_rec_active) {
         gxi_GXSetColorUpdate(enable);
         return;
@@ -717,6 +954,12 @@ void GXSetColorUpdate(u8 enable) {
     rec_commit();
 }
 void GXSetCullMode(int mode) {
+    if (DH_ON) {
+        Rec_GXSetCullMode t, *r = &t;
+        memset(&t, 0, sizeof(t));
+        r->mode = mode;
+        dh_rec(RECOP_GXSetCullMode, &t, sizeof(t));
+    }
     if (!g_rec_active) {
         gxi_GXSetCullMode(mode);
         return;
@@ -737,6 +980,12 @@ void GXSetCullMode(int mode) {
     rec_commit();
 }
 void GXSetClipMode(int mode) {
+    if (DH_ON) {
+        Rec_GXSetClipMode t, *r = &t;
+        memset(&t, 0, sizeof(t));
+        r->mode = mode;
+        dh_rec(RECOP_GXSetClipMode, &t, sizeof(t));
+    }
     if (!g_rec_active) {
         gxi_GXSetClipMode(mode);
         return;
@@ -748,6 +997,12 @@ void GXSetClipMode(int mode) {
     rec_commit();
 }
 void GXSetDither(u8 d) {
+    if (DH_ON) {
+        Rec_GXSetDither t, *r = &t;
+        memset(&t, 0, sizeof(t));
+        r->d = d;
+        dh_rec(RECOP_GXSetDither, &t, sizeof(t));
+    }
     if (!g_rec_active) {
         gxi_GXSetDither(d);
         return;
@@ -759,6 +1014,17 @@ void GXSetDither(u8 d) {
     rec_commit();
 }
 void GXSetViewport(f32 left, f32 top, f32 wd, f32 ht, f32 nearz, f32 farz) {
+    if (DH_ON) {
+        Rec_GXSetViewport t, *r = &t;
+        memset(&t, 0, sizeof(t));
+        r->left = left;
+        r->top = top;
+        r->wd = wd;
+        r->ht = ht;
+        r->nearz = nearz;
+        r->farz = farz;
+        dh_rec(RECOP_GXSetViewport, &t, sizeof(t));
+    }
     if (!g_rec_active) {
         gxi_GXSetViewport(left, top, wd, ht, nearz, farz);
         return;
@@ -775,6 +1041,15 @@ void GXSetViewport(f32 left, f32 top, f32 wd, f32 ht, f32 nearz, f32 farz) {
     rec_commit();
 }
 void GXSetScissor(u32 left, u32 top, u32 wd, u32 ht) {
+    if (DH_ON) {
+        Rec_GXSetScissor t, *r = &t;
+        memset(&t, 0, sizeof(t));
+        r->left = left;
+        r->top = top;
+        r->wd = wd;
+        r->ht = ht;
+        dh_rec(RECOP_GXSetScissor, &t, sizeof(t));
+    }
     if (!g_rec_active) {
         gxi_GXSetScissor(left, top, wd, ht);
         return;
@@ -789,6 +1064,13 @@ void GXSetScissor(u32 left, u32 top, u32 wd, u32 ht) {
     rec_commit();
 }
 void GXSetCopyClear(GXColor color, u32 z) {
+    if (DH_ON) {
+        Rec_GXSetCopyClear t, *r = &t;
+        memset(&t, 0, sizeof(t));
+        r->color = color;
+        r->z = z;
+        dh_rec(RECOP_GXSetCopyClear, &t, sizeof(t));
+    }
     if (!g_rec_active) {
         gxi_GXSetCopyClear(color, z);
         return;
@@ -801,6 +1083,7 @@ void GXSetCopyClear(GXColor color, u32 z) {
     rec_commit();
 }
 void GXPixModeSync(void) {
+    if (DH_ON) dh_rec(RECOP_GXPixModeSync, NULL, 0);
     if (!g_rec_active) {
         gxi_GXPixModeSync();
         return;
@@ -809,6 +1092,7 @@ void GXPixModeSync(void) {
     rec_commit();
 }
 void GXDrawDone(void) {
+    if (DH_ON) dh_rec(RECOP_GXDrawDone, NULL, 0);
     if (!g_rec_active) {
         gxi_GXDrawDone();
         return;
@@ -817,6 +1101,7 @@ void GXDrawDone(void) {
     rec_commit();
 }
 void GXFlush(void) {
+    if (DH_ON) dh_rec(RECOP_GXFlush, NULL, 0);
     if (!g_rec_active) {
         gxi_GXFlush();
         return;
@@ -825,6 +1110,14 @@ void GXFlush(void) {
     rec_commit();
 }
 void GXCopyDisp(void *dest, u8 clear) {
+    if (DH_ON) {
+        Rec_GXCopyDisp t, *r = &t;
+        memset(&t, 0, sizeof(t));
+        r->dest = dest;
+        r->clear = clear;
+        t.dest = dh_dst(dest, 1);
+        dh_rec(RECOP_GXCopyDisp, &t, sizeof(t));
+    }
     if (!g_rec_active) {
         gxi_GXCopyDisp(dest, clear);
         return;
@@ -837,6 +1130,15 @@ void GXCopyDisp(void *dest, u8 clear) {
     rec_commit();
 }
 void GXSetTexCopySrc(u16 left, u16 top, u16 wd, u16 ht) {
+    if (DH_ON) {
+        Rec_GXSetTexCopySrc t, *r = &t;
+        memset(&t, 0, sizeof(t));
+        r->left = left;
+        r->top = top;
+        r->wd = wd;
+        r->ht = ht;
+        dh_rec(RECOP_GXSetTexCopySrc, &t, sizeof(t));
+    }
     if (!g_rec_active) {
         gxi_GXSetTexCopySrc(left, top, wd, ht);
         return;
@@ -851,6 +1153,15 @@ void GXSetTexCopySrc(u16 left, u16 top, u16 wd, u16 ht) {
     rec_commit();
 }
 void GXSetTexCopyDst(u16 wd, u16 ht, int fmt, u8 mipmap) {
+    if (DH_ON) {
+        Rec_GXSetTexCopyDst t, *r = &t;
+        memset(&t, 0, sizeof(t));
+        r->wd = wd;
+        r->ht = ht;
+        r->fmt = fmt;
+        r->mipmap = mipmap;
+        dh_rec(RECOP_GXSetTexCopyDst, &t, sizeof(t));
+    }
     if (!g_rec_active) {
         gxi_GXSetTexCopyDst(wd, ht, fmt, mipmap);
         return;
@@ -865,6 +1176,14 @@ void GXSetTexCopyDst(u16 wd, u16 ht, int fmt, u8 mipmap) {
     rec_commit();
 }
 void GXCopyTex(void *dest, u8 clear) {
+    if (DH_ON) {
+        Rec_GXCopyTex t, *r = &t;
+        memset(&t, 0, sizeof(t));
+        r->dest = dest;
+        r->clear = clear;
+        t.dest = dh_dst(dest, 1);
+        dh_rec(RECOP_GXCopyTex, &t, sizeof(t));
+    }
     if (!g_rec_active) {
         gxi_GXCopyTex(dest, clear);
         return;
@@ -877,6 +1196,17 @@ void GXCopyTex(void *dest, u8 clear) {
     rec_commit();
 }
 void port_gx_set_drawable(int win_w, int win_h, int off_x, int off_y, int draw_w, int draw_h) {
+    if (DH_ON) {
+        Rec_port_gx_set_drawable t, *r = &t;
+        memset(&t, 0, sizeof(t));
+        r->win_w = win_w;
+        r->win_h = win_h;
+        r->off_x = off_x;
+        r->off_y = off_y;
+        r->draw_w = draw_w;
+        r->draw_h = draw_h;
+        dh_rec(RECOP_port_gx_set_drawable, &t, sizeof(t));
+    }
     if (!g_rec_active) {
         gxi_port_gx_set_drawable(win_w, win_h, off_x, off_y, draw_w, draw_h);
         return;
@@ -893,6 +1223,7 @@ void port_gx_set_drawable(int win_w, int win_h, int off_x, int off_y, int draw_w
     rec_commit();
 }
 void port_gx_flush(void) {
+    if (DH_ON) dh_rec(RECOP_port_gx_flush, NULL, 0);
     if (!g_rec_active) {
         gxi_port_gx_flush();
         return;
@@ -901,6 +1232,7 @@ void port_gx_flush(void) {
     rec_commit();
 }
 void port_gx_begin_frame(void) {
+    if (DH_ON) dh_rec(RECOP_port_gx_begin_frame, NULL, 0);
     if (!g_rec_active) {
         gxi_port_gx_begin_frame();
         return;
