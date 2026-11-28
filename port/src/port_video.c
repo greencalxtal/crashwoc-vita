@@ -183,6 +183,27 @@ void port_platform_init(int argc, char **argv) {
         vglInitExtended(0, w, h, 8 * 1024 * 1024, SCE_GXM_MULTISAMPLE_NONE); /* MSAA off: fill rate */
         vglSetDisplayCallback(disp_cb);
         port_log("video: vitaGL init %.0f ms, shader cache %s", (port_prof_now() - t0) / 1000.0, path);
+        {
+            /* vitaGL patches from the Galaxy port (patches/vitagl.patch; weak:
+             * absent from the SDK's vitaGL, CWOC_SDK_VITAGL=1):
+             * CWOC_GXMSC=0: no GXM state cache (repeated sceGxmSet{Fragment,
+             *   Vertex}Program / SetFragmentTexture calls are dropped);
+             * CWOC_VGLDC=<bits> (default 1): 1 = each program keeps its
+             *   patched fragment programs by blend, 2 = a program whose
+             *   uniforms did not change points at its last uniform-ring copy
+             *   instead of copying its buffers again (off by default: in play
+             *   it gave one-frame green/black and coloured flashes every few
+             *   seconds, the reused copy overwritten before the GPU read it);
+             *   0 = neither */
+            extern void vglSetGxmStateCache(GLboolean on) __attribute__((weak));
+            extern void vglSetDrawCaches(uint32_t flags) __attribute__((weak));
+            const char *e = getenv("CWOC_GXMSC"), *d = getenv("CWOC_VGLDC");
+            int sc = !(e && e[0] == '0'), dc = d && d[0] ? atoi(d) & 3 : 1;
+            if (vglSetGxmStateCache) vglSetGxmStateCache(sc ? GL_TRUE : GL_FALSE);
+            if (vglSetDrawCaches) vglSetDrawCaches((uint32_t)dc);
+            port_log("video: vitaGL GXM state cache %s, draw caches %d%s", vglSetGxmStateCache && sc ? "on" : "off",
+                     vglSetDrawCaches ? dc : 0, vglSetDrawCaches ? "" : " (not in this vitaGL)");
+        }
     }
     {
         /* CWOC_SHOPT=0..4 (shark_opt O0, O1, O2, O3 = vitaGL default, Ofast):

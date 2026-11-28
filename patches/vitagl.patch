@@ -1,5 +1,20 @@
+diff --git a/Makefile b/Makefile
+index 1f01568..10b950e 100644
+--- a/Makefile
++++ b/Makefile
+@@ -88,6 +88,10 @@ ifeq ($(DRAW_SPEEDHACK),2)
+ CFLAGS += -DSAFER_DRAW_SPEEDHACK
+ endif
+ 
++ifeq ($(GXM_STATE_CACHE),1)
++CFLAGS += -DGXM_STATE_CACHE
++endif
++
+ ifeq ($(MATH_SPEEDHACK),1)
+ CFLAGS += -DMATH_SPEEDHACK
+ endif
 diff --git a/source/custom_shaders.c b/source/custom_shaders.c
-index e5b3d82..b329f4b 100644
+index 82fa015..7469766 100644
 --- a/source/custom_shaders.c
 +++ b/source/custom_shaders.c
 @@ -35,6 +35,24 @@
@@ -27,13 +42,192 @@ index e5b3d82..b329f4b 100644
  #endif
  #ifdef HAVE_TEX_CACHE
  char vgl_file_cache_path[256];
-@@ -657,7 +675,13 @@ static inline __attribute__((always_inline)) void compile_shader(shader *s, GLbo
+@@ -156,14 +174,12 @@ char vgl_file_cache_path[256];
+ #ifndef HAVE_FFP_SHADER_SUPPORT
+ #define upload_uniforms() \
+ 	if (p->vert_uniforms && dirty_shader_vert_unifs) { \
+-		void *buffer = vglReserveVertexUniformBuffer(p->vshader->unif_buf_size); \
+-		vgl_fast_memcpy(buffer, p->unif_vbuffer, p->vshader->unif_buf_size); \
++		vgl_upload_vert_unifs(p); \
+ 		dirty_shader_vert_unifs = GL_FALSE; \
+ 	} \
+ 	update_frag_coord_flip() \
+ 	if (p->frag_uniforms && dirty_shader_frag_unifs) { \
+-		void *buffer = vglReserveFragmentUniformBuffer(p->fshader->unif_buf_size); \
+-		vgl_fast_memcpy(buffer, p->unif_fbuffer, p->fshader->unif_buf_size); \
++		vgl_upload_frag_unifs(p); \
+ 		dirty_shader_frag_unifs = GL_FALSE; \
+ 	} \
+ 	if (p->vert_ubos) { \
+@@ -251,7 +267,7 @@ char vgl_file_cache_path[256];
+ 	if ((p->blend_info.raw != blend_info.raw) || (is_fbo_float != p->is_fbo_float)) { \
+ 		p->is_fbo_float = is_fbo_float; \
+ 		p->blend_info.raw = blend_info.raw; \
+-		rebuild_frag_shader(p->fshader->id, &p->fprog, (SceGxmProgram *)p->vshader->prog, is_fbo_float ? SCE_GXM_OUTPUT_REGISTER_FORMAT_HALF4 : SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4); \
++		vgl_patch_frag_program(p, is_fbo_float ? SCE_GXM_OUTPUT_REGISTER_FORMAT_HALF4 : SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4); \
+ 	} \
+ 	sceGxmSetFragmentProgram(gxm_context, p->fprog);
  #endif
- 	shark_clear_output();
- #ifdef HAVE_SHADER_CACHE
-+	if (!s->prog) {
+@@ -318,6 +334,7 @@ shark_opt compiler_opts = SHARK_OPT_FAST;
+ 
+ GLuint cur_program = 0; // Current in use custom program (0 = No custom program)
+ 
++#define VGL_FRAG_MEMO 4
+ typedef enum {
+ 	UNIFORM_DATA,
+ 	UNIFORM_SAMPLER,
+@@ -407,6 +424,15 @@ typedef struct {
+ #endif
+ 	float *frag_coord_flip; // Data of vgl_FragCoordFlip in unif_fbuffer if the fragment shader uses gl_FragCoord
+ 	uniform *vert_uniforms;
++	// vgx draw caches (vglSetDrawCaches): fragment programs patched for this program (blend info, target mode) ...
++	uint32_t frag_memo_blend[VGL_FRAG_MEMO];
++	uint8_t frag_memo_mode[VGL_FRAG_MEMO];
++	SceGxmFragmentProgram *frag_memo_prog[VGL_FRAG_MEMO];
++	uint8_t frag_memo_next;
++	// ... and the uniform-ring copies of its default uniform buffers made by its last uploads (valid while the pool generation
++	// and the write epoch they were made in are current and no uniform of this program has been written since)
++	void *ring_v, *ring_f;
++	uint32_t ring_gen_v, ring_gen_f, ring_epoch_v, ring_epoch_f;
+ 	uniform *frag_uniforms;
+ 	uint32_t vert_uniforms_num;
+ 	uint32_t frag_uniforms_num;
+@@ -540,6 +566,132 @@ static inline __attribute__((always_inline)) void vertex_layout_setup_ptrs(progr
+ static shader *shaders[MAX_CUSTOM_SHADERS];
+ static program progs[MAX_CUSTOM_PROGRAMS];
+ 
++// ---- vgx draw caches (vglSetDrawCaches; all off unless the caller turns them on: stock behaviour)
++// VGL_DRAWCACHE_FRAGMEMO: setup_frag_program asks sceGxmShaderPatcherCreateFragmentProgram for a new patched fragment program
++// every time a program is drawn with another blend info / target format / multisample mode than its last draw (a program used
++// alternately with two blends, or in the EFB and in a texture pass, pays the patcher's lookup on every switch). The patcher
++// returns the same object for the same arguments (it is reference counted and vitaGL never releases these), so each program
++// remembers the last VGL_FRAG_MEMO it was given, by (blend info, mode), and takes one from there; the patcher is asked only for
++// a combination the program has not kept. The memo is emptied when the program is created or linked (as direct_vprog).
++// VGL_DRAWCACHE_UNIREUSE: upload_uniforms reserves a new piece of the uniform ring and copies the program's whole default uniform
++// buffer into it whenever the dirty flag is set, and glUseProgram sets it on every program switch, so a program drawn again with
++// unchanged values (A, B, A) copies its whole buffer again. The ring is only written at reservations and a piece is never
++// written again before the pool rolls over (gxm_utils.c; with UNIFORM_PINGPONG the other arena is only written at the next
++// rollover), so the piece the program's last upload made still holds exactly its values until (1) one of its uniforms is
++// written (vgl_note_unif_write: the program's own copy is forgotten; a write that cannot be placed in the current program's
++// buffers forgets every program's copies), or (2) the pool rolls over (vgl_unif_pool_gen). Until then the program's default
++// uniform buffer is pointed at that piece again (sceGxmSet*DefaultUniformBuffer, and vgl_def_*_buf, so a rollover and the
++// internal clears and blits restore it as before) instead of being copied. Not with HAVE_GLSL_TEXTURE_SIZE (draws write the
++// texture sizes into the fragment buffer) nor the fixed-function uniform path.
++static uint32_t vgl_drawcache_flags = 0;
++static uint32_t vgl_unif_epoch = 1;
++static uint32_t vgl_dc_stats[8] = {0}; // patched, memo hits, vertex copies, vertex re-uses, fragment copies, fragment re-uses, vertex bytes, fragment bytes
++
++void vglSetDrawCaches(uint32_t flags) {
++#if defined(HAVE_GLSL_TEXTURE_SIZE) || defined(HAVE_FFP_SHADER_SUPPORT)
++	flags &= ~VGL_DRAWCACHE_UNIREUSE;
++#endif
++	if ((flags & VGL_DRAWCACHE_UNIREUSE) && !(vgl_drawcache_flags & VGL_DRAWCACHE_UNIREUSE))
++		vgl_unif_epoch++; // (copies made while it was off are not trusted)
++	vgl_drawcache_flags = flags;
++}
++
++void vglGetDrawCacheStats(uint32_t *stats) {
++	for (int i = 0; i < 8; i++)
++		stats[i] = vgl_dc_stats[i];
++}
++
++static inline __attribute__((always_inline)) void vgl_reset_draw_caches(program *p) {
++	vgl_memset(p->frag_memo_prog, 0, sizeof(p->frag_memo_prog));
++	p->frag_memo_next = 0;
++	p->ring_v = p->ring_f = NULL;
++	p->ring_gen_v = p->ring_gen_f = 0;
++}
++
++static inline __attribute__((always_inline)) void vgl_patch_frag_program(program *p, SceGxmOutputRegisterFormat fmt) {
++	if (!(vgl_drawcache_flags & VGL_DRAWCACHE_FRAGMEMO)) {
++		rebuild_frag_shader(p->fshader->id, &p->fprog, (SceGxmProgram *)p->vshader->prog, fmt);
++		vgl_dc_stats[0]++;
 +		return;
 +	}
++	uint8_t mode = fmt == SCE_GXM_OUTPUT_REGISTER_FORMAT_HALF4 ? 1 : 0;
++#ifdef FBO_MSAA
++	mode |= (uint8_t)(cur_msaa << 1);
++#else
++	mode |= (uint8_t)(msaa_mode << 1);
++#endif
++	for (int k = 0; k < VGL_FRAG_MEMO; k++) {
++		if (p->frag_memo_prog[k] && p->frag_memo_blend[k] == blend_info.raw && p->frag_memo_mode[k] == mode) {
++			p->fprog = p->frag_memo_prog[k];
++			vgl_dc_stats[1]++;
++			return;
++		}
++	}
++	SceGxmFragmentProgram *fp = NULL;
++	rebuild_frag_shader(p->fshader->id, &fp, (SceGxmProgram *)p->vshader->prog, fmt);
++	vgl_dc_stats[0]++;
++	if (!fp)
++		return; // (patching failed, already logged: the program keeps the fragment program it had, nothing is remembered)
++	p->fprog = fp;
++	const uint8_t k = p->frag_memo_next;
++	p->frag_memo_blend[k] = blend_info.raw;
++	p->frag_memo_mode[k] = mode;
++	p->frag_memo_prog[k] = fp;
++	p->frag_memo_next = (k + 1) % VGL_FRAG_MEMO;
++}
++
++// A uniform write (vgl_fill_uniform_data) to the data at vptr / fptr: the ring copies that no longer hold the program's values.
++static inline __attribute__((always_inline)) void vgl_note_unif_write(const void *vptr, const void *fptr) {
++	program *cp = cur_program ? &progs[cur_program - 1] : NULL;
++	if (cp) {
++		const uint8_t *vb = (const uint8_t *)cp->unif_vbuffer, *fb = (const uint8_t *)cp->unif_fbuffer;
++		const GLboolean v_ok = !vptr || (vb && (const uint8_t *)vptr >= vb && (const uint8_t *)vptr < vb + cp->vshader->unif_buf_size);
++		const GLboolean f_ok = !fptr || (fb && (const uint8_t *)fptr >= fb && (const uint8_t *)fptr < fb + cp->fshader->unif_buf_size);
++		if (v_ok && f_ok) {
++			if (vptr)
++				cp->ring_gen_v = 0;
++			if (fptr)
++				cp->ring_gen_f = 0;
++			return;
++		}
++	}
++	vgl_unif_epoch++; // (a uniform of another program: every program's copies are forgotten)
++}
++
++static inline __attribute__((always_inline)) void vgl_upload_vert_unifs(program *p) {
++	const uint32_t size = p->vshader->unif_buf_size;
++	if ((vgl_drawcache_flags & VGL_DRAWCACHE_UNIREUSE) && p->ring_v && p->ring_gen_v == vgl_unif_pool_gen && p->ring_epoch_v == vgl_unif_epoch) {
++		vgl_def_vert_buf = p->ring_v;
++		sceGxmSetVertexDefaultUniformBuffer(gxm_context, p->ring_v);
++		vgl_dc_stats[3]++;
++		return;
++	}
++	void *buffer = vglReserveVertexUniformBuffer(size);
++	vgl_fast_memcpy(buffer, p->unif_vbuffer, size);
++	p->ring_v = buffer;
++	p->ring_gen_v = vgl_unif_pool_gen; // (read after the reservation: a rollover inside it has already counted)
++	p->ring_epoch_v = vgl_unif_epoch;
++	vgl_dc_stats[2]++;
++	vgl_dc_stats[6] += size;
++}
++
++static inline __attribute__((always_inline)) void vgl_upload_frag_unifs(program *p) {
++	const uint32_t size = p->fshader->unif_buf_size;
++	if ((vgl_drawcache_flags & VGL_DRAWCACHE_UNIREUSE) && p->ring_f && p->ring_gen_f == vgl_unif_pool_gen && p->ring_epoch_f == vgl_unif_epoch) {
++		vgl_def_frag_buf = p->ring_f;
++		sceGxmSetFragmentDefaultUniformBuffer(gxm_context, p->ring_f);
++		vgl_dc_stats[5]++;
++		return;
++	}
++	void *buffer = vglReserveFragmentUniformBuffer(size);
++	vgl_fast_memcpy(buffer, p->unif_fbuffer, size);
++	p->ring_f = buffer;
++	p->ring_gen_f = vgl_unif_pool_gen;
++	p->ring_epoch_f = vgl_unif_epoch;
++	vgl_dc_stats[4]++;
++	vgl_dc_stats[7] += size;
++}
++
+ #ifdef HAVE_SHARK_LOG
+ static char *shark_log = NULL;
+ #endif
+@@ -867,6 +1019,9 @@ static inline __attribute__((always_inline)) void compile_shader(shader *s, GLbo
+ 	sceIoMkdir(cache_fname, 0777);
+ 	cache_fname[fname_len - 21] = '/';
  	SceUID f = sceIoOpen(cache_fname, SCE_O_CREAT | SCE_O_WRONLY | SCE_O_TRUNC, 0777);
 +	if (f < 0) {
 +		return;
@@ -41,59 +235,232 @@ index e5b3d82..b329f4b 100644
  	size_t sz;
  	void *buf = serialize_shader(NULL, &sz, s, save_bindings);
  	sceIoWrite(f, buf, sz);
-@@ -1747,9 +1771,8 @@ void glCompileShader(GLuint handle) {
- #ifdef HAVE_SHADER_CACHE
- 	char fname[256];
+@@ -2123,7 +2278,7 @@ void glCompileShader(GLuint handle) {
  	uint64_t hash = XXH3_64bits(s->source, s->size);
--	uint8_t subdir_hash = hash >> 56;
--	sprintf(fname, "%s/%s/%02X/%llX.gxp", vgl_shader_cache_path, s->type == GL_VERTEX_SHADER ? "v" : "f", subdir_hash, hash);
+ 	uint8_t subdir_hash = hash >> 56;
+ 	int fname_len = sprintf(fname, "%s/%s/%02X/%016llX.gxp", vgl_shader_cache_path, s->type == GL_VERTEX_SHADER ? "v" : "f", subdir_hash, hash);
 -	SceUID f = sceIoOpen(fname, SCE_O_RDONLY, 0777);
-+	sprintf(fname, "%s/%s/%llX.gxp", vgl_shader_cache_path, s->type == GL_VERTEX_SHADER ? "v" : "f", hash);
 +	SceUID f = cache_open(fname);
  	if (f >= 0) {
  		vgl_free(s->source);
  		s->source = NULL;
-@@ -2127,9 +2150,8 @@ void glLinkProgram(GLuint progr) {
- 		char *fname;
- 		if (!p->vshader->prog) {
+@@ -2244,6 +2399,7 @@ GLuint glCreateProgram(void) {
+ #if defined(HAVE_VERTEX_LAYOUT_CACHE) && !defined(STRICT_DRAW_COMPLIANCE) && !defined(DRAW_SPEEDHACK)
+ 			progs[i].vertex_layout_version = ++vertex_program_layout_current_ver;
+ #endif
++			vgl_reset_draw_caches(&progs[i]);
+ 			progs[i].attr_num = 0;
+ #ifdef ENABLE_LEGACY_PIPELINE
+ 			progs[i].attr_mode = VGL_ATTRIB_REGULAR;
+@@ -2501,6 +2657,7 @@ void glLinkProgram(GLuint progr) {
+ 
+ 	// Grabbing passed program
+ 	program *p = &progs[progr - 1];
++	vgl_reset_draw_caches(p);
+ #if defined(HAVE_VERTEX_LAYOUT_CACHE) && !defined(STRICT_DRAW_COMPLIANCE) && !defined(DRAW_SPEEDHACK)
+ 	p->vertex_layout_version = ++vertex_program_layout_current_ver;
+ #endif
+@@ -2529,7 +2686,7 @@ void glLinkProgram(GLuint progr) {
  			uint64_t hash = XXH3_64bits(p->vshader->source, p->vshader->size);
--			uint8_t subdir_hash = hash >> 56;
--			sprintf(vert_fname, "%s/v/%02X/%llX.gxp", vgl_shader_cache_path, subdir_hash, hash);
+ 			uint8_t subdir_hash = hash >> 56;
+ 			fname_len = sprintf(vert_fname, "%s/v/%02X/%016llX.gxp", vgl_shader_cache_path, subdir_hash, hash);
 -			SceUID f = sceIoOpen(vert_fname, SCE_O_RDONLY, 0777);
-+			sprintf(vert_fname, "%s/v/%llX.gxp", vgl_shader_cache_path, hash);
 +			SceUID f = cache_open(vert_fname);
  			if (f >= 0) {
  				size_t sz = sceIoLseek(f, 0, SCE_SEEK_END);
  				sceIoLseek(f, 0, SCE_SEEK_SET);
-@@ -2142,9 +2164,8 @@ void glLinkProgram(GLuint progr) {
- 		}
- 		if (!p->fshader->prog) {
+@@ -2544,7 +2701,7 @@ void glLinkProgram(GLuint progr) {
  			uint64_t hash = XXH3_64bits(p->fshader->source, p->fshader->size);
--			uint8_t subdir_hash = hash >> 56;
--			sprintf(frag_fname, "%s/f/%02X/%llX.gxp", vgl_shader_cache_path, subdir_hash, hash);
+ 			uint8_t subdir_hash = hash >> 56;
+ 			fname_len = sprintf(frag_fname, "%s/f/%02X/%016llX.gxp", vgl_shader_cache_path, subdir_hash, hash);
 -			SceUID f = sceIoOpen(frag_fname, SCE_O_RDONLY, 0777);
-+			sprintf(frag_fname, "%s/f/%llX.gxp", vgl_shader_cache_path, hash);
 +			SceUID f = cache_open(frag_fname);
  			if (f >= 0) {
  				size_t sz = sceIoLseek(f, 0, SCE_SEEK_END);
  				sceIoLseek(f, 0, SCE_SEEK_SET);
+@@ -2949,6 +3106,7 @@ GLint glGetUniformLocation(GLuint prog, const GLchar *name) {
+ }
+ 
+ #define vgl_fill_uniform_data(p, type, size, count) { \
++	vgl_note_unif_write(u->vptr, u->fptr); \
+ 	if (count == 1 && size >= 1 && size <= 4 && offs == 0 && (type == SCE_GXM_PARAMETER_TYPE_F32 || type == SCE_GXM_PARAMETER_TYPE_S32)) { \
+ 		const SceGxmParameterType dst_type = sceGxmProgramParameterGetType(u->ptr); \
+ 		if (dst_type == type) { \
+diff --git a/source/gxm.c b/source/gxm.c
+index b6d2671..541203a 100644
+--- a/source/gxm.c
++++ b/source/gxm.c
+@@ -74,6 +74,20 @@ GLenum vgl_error = GL_NO_ERROR; // Error returned by glGetError
+ SceGxmShaderPatcher *gxm_shader_patcher; // sceGxmShaderPatcher shader patcher instance
+ GLboolean is_fbo_float = GL_FALSE; // Current framebuffer mode
+ 
++/* GXM_STATE_CACHE begin */
++#ifdef GXM_STATE_CACHE
++const SceGxmFragmentProgram *gxm_sc_fprog; // Fragment program the main context holds (NULL: not known), see shared.h
++const SceGxmVertexProgram *gxm_sc_vprog; // Vertex program the main context holds (NULL: not known)
++const SceGxmTexture *gxm_sc_ftex_src[SCE_GXM_MAX_TEXTURE_UNITS]; // Descriptor address last set on each fragment texture unit
++SceGxmTexture gxm_sc_ftex[SCE_GXM_MAX_TEXTURE_UNITS]; // and the descriptor's words at that time
++uint32_t gxm_sc_ftex_valid; // Bit per fragment texture unit: the two above are what the context holds
++GLboolean gxm_sc_on = GL_TRUE; // crashwoc: vglSetGxmStateCache
++void vglSetGxmStateCache(GLboolean on) {
++	gxm_sc_on = on;
++}
++#endif
++/* GXM_STATE_CACHE end */
++
+ #ifndef STORE_DEPTH_STENCIL
+ extern GLboolean skip_scissor_invalidation; // Flag whether to skip mask update bit invalidation pass during scissor test region update
+ #endif
 diff --git a/source/shared.h b/source/shared.h
-index 6954fa3..3cb5b26 100644
+index 0f6a3d2..a61a4f9 100644
 --- a/source/shared.h
 +++ b/source/shared.h
-@@ -304,6 +304,7 @@ extern int NEW_DISPLAY_HEIGHT; // Requested new display height in pixels
+@@ -310,6 +310,7 @@ extern int NEW_DISPLAY_HEIGHT; // Requested new display height in pixels
  #ifdef HAVE_SHADER_CACHE
- #define SHADER_CACHE_MAGIC 2
+ #define SHADER_CACHE_MAGIC 5
  extern char vgl_shader_cache_path[256];
 +extern char vgl_shader_cache_seed[256];
  #endif
  
  extern GLboolean prim_is_non_native; // Flag for when a primitive not supported natively by sceGxm is used
+@@ -1427,4 +1428,102 @@ static inline __attribute__((always_inline)) void _glFramebufferTexture2D(frameb
+ 		SET_GL_ERROR_WITH_VALUE(GL_INVALID_ENUM, attachment)
+ 	}
+ }
++/* GXM_STATE_CACHE begin */
++#ifdef GXM_STATE_CACHE
++// GXM_STATE_CACHE: the context keeps the fragment program, the vertex program and the fragment textures it was given until it is
++// given others, so setting the same ones again changes nothing. Every call of the three setters below, from any file, goes
++// through these wrappers (the macros that follow), which remember what the main context holds and drop a call that would set what
++// is already set. A program is the same when it is the same object; a texture when it is the same descriptor address and the
++// 16 bytes of the descriptor are the same as when it was set (vitaGL changes filters and addresses in place, so a descriptor is
++// compared by content as well). Everything that can change what the context holds or what an address means forgets all of it
++// first: a scene begin or end, a precomputed state or draw (they bring their own program and textures), unregistering or
++// releasing a program (its object, and its address, may be handed out again). Calls on any other context (the splash screen's)
++// pass through. Nothing else of vitaGL changes: same calls in the same order, minus the repeated ones.
++extern const SceGxmFragmentProgram *gxm_sc_fprog;
++extern const SceGxmVertexProgram *gxm_sc_vprog;
++extern const SceGxmTexture *gxm_sc_ftex_src[SCE_GXM_MAX_TEXTURE_UNITS];
++extern SceGxmTexture gxm_sc_ftex[SCE_GXM_MAX_TEXTURE_UNITS];
++extern uint32_t gxm_sc_ftex_valid;
++extern GLboolean gxm_sc_on; // vglSetGxmStateCache (crashwoc: runtime switch, default on)
++static inline void gxm_sc_reset(void) {
++	gxm_sc_fprog = NULL;
++	gxm_sc_vprog = NULL;
++	gxm_sc_ftex_valid = 0;
++}
++static inline void gxm_sc_set_fprog(SceGxmContext *ctx, const SceGxmFragmentProgram *p) {
++	if (ctx == gxm_context) {
++		if (p && p == gxm_sc_fprog && gxm_sc_on)
++			return;
++		gxm_sc_fprog = p;
++	}
++	sceGxmSetFragmentProgram(ctx, p);
++}
++static inline void gxm_sc_set_vprog(SceGxmContext *ctx, const SceGxmVertexProgram *p) {
++	if (ctx == gxm_context) {
++		if (p && p == gxm_sc_vprog && gxm_sc_on)
++			return;
++		gxm_sc_vprog = p;
++	}
++	sceGxmSetVertexProgram(ctx, p);
++}
++static inline int gxm_sc_set_ftex(SceGxmContext *ctx, unsigned int idx, const SceGxmTexture *tex) {
++	if (ctx == gxm_context && tex && idx < SCE_GXM_MAX_TEXTURE_UNITS) {
++		const uint32_t bit = 1u << idx;
++		if (gxm_sc_on && (gxm_sc_ftex_valid & bit) && gxm_sc_ftex_src[idx] == tex && !sceClibMemcmp(&gxm_sc_ftex[idx], tex, sizeof(SceGxmTexture)))
++			return 0;
++		int r = sceGxmSetFragmentTexture(ctx, idx, tex);
++		if (r) {
++			gxm_sc_ftex_valid &= ~bit;
++		} else {
++			gxm_sc_ftex_src[idx] = tex;
++			sceClibMemcpy(&gxm_sc_ftex[idx], tex, sizeof(SceGxmTexture));
++			gxm_sc_ftex_valid |= bit;
++		}
++		return r;
++	}
++	if (ctx == gxm_context && idx < SCE_GXM_MAX_TEXTURE_UNITS)
++		gxm_sc_ftex_valid &= ~(1u << idx);
++	return sceGxmSetFragmentTexture(ctx, idx, tex);
++}
++static inline int gxm_sc_scene_result(int r) {
++	gxm_sc_reset();
++	return r;
++}
++static inline void gxm_sc_set_precomputed_vertex(SceGxmContext *ctx, const SceGxmPrecomputedVertexState *s) {
++	gxm_sc_reset();
++	sceGxmSetPrecomputedVertexState(ctx, s);
++	gxm_sc_reset();
++}
++static inline int gxm_sc_draw_precomputed(SceGxmContext *ctx, const SceGxmPrecomputedDraw *d) {
++	gxm_sc_reset();
++	int r = sceGxmDrawPrecomputed(ctx, d);
++	gxm_sc_reset();
++	return r;
++}
++static inline int gxm_sc_force_unregister(SceGxmShaderPatcher *sp, SceGxmShaderPatcherId id) {
++	gxm_sc_reset();
++	return sceGxmShaderPatcherForceUnregisterProgram(sp, id);
++}
++static inline int gxm_sc_release_fprog(SceGxmShaderPatcher *sp, SceGxmFragmentProgram *p) {
++	gxm_sc_reset();
++	return sceGxmShaderPatcherReleaseFragmentProgram(sp, p);
++}
++static inline int gxm_sc_release_vprog(SceGxmShaderPatcher *sp, SceGxmVertexProgram *p) {
++	gxm_sc_reset();
++	return sceGxmShaderPatcherReleaseVertexProgram(sp, p);
++}
++#define sceGxmSetFragmentProgram(ctx, p) gxm_sc_set_fprog(ctx, p)
++#define sceGxmSetVertexProgram(ctx, p) gxm_sc_set_vprog(ctx, p)
++#define sceGxmSetFragmentTexture(ctx, idx, tex) gxm_sc_set_ftex(ctx, idx, tex)
++// (a macro name inside its own replacement list is the function itself)
++#define sceGxmBeginScene(...) gxm_sc_scene_result(sceGxmBeginScene(__VA_ARGS__))
++#define sceGxmEndScene(...) gxm_sc_scene_result(sceGxmEndScene(__VA_ARGS__))
++#define sceGxmSetPrecomputedVertexState(ctx, s) gxm_sc_set_precomputed_vertex(ctx, s)
++#define sceGxmSetPrecomputedFragmentState(ctx, s) (gxm_sc_reset(), sceGxmSetPrecomputedFragmentState(ctx, s), gxm_sc_reset())
++#define sceGxmDrawPrecomputed(ctx, d) gxm_sc_draw_precomputed(ctx, d)
++#define sceGxmShaderPatcherForceUnregisterProgram(sp, id) gxm_sc_force_unregister(sp, id)
++#define sceGxmShaderPatcherReleaseFragmentProgram(sp, p) gxm_sc_release_fprog(sp, p)
++#define sceGxmShaderPatcherReleaseVertexProgram(sp, p) gxm_sc_release_vprog(sp, p)
++#endif
++/* GXM_STATE_CACHE end */
+ #endif
+diff --git a/source/utils/gxm_utils.c b/source/utils/gxm_utils.c
+index b667a6f..3eff7a3 100644
+--- a/source/utils/gxm_utils.c
++++ b/source/utils/gxm_utils.c
+@@ -262,6 +262,7 @@ void *vglReserveUniformCircularPoolBuffer(uint32_t size) {
+ #endif
+ 		r = unif_pool;
+ 		unif_idx = size;
++		vgl_unif_pool_gen++; // (pieces reserved before this may be written again: custom_shaders.c VGL_DRAWCACHE_UNIREUSE)
+ 	} else {
+ 		r = (unif_pool + unif_idx);
+ 		unif_idx += size;
+@@ -488,3 +489,5 @@ void vglSetUniformData(uint8_t *uniformBuffer, const SceGxmParameterType t, cons
+ 		}
+ 	}
+ }
++
++uint32_t vgl_unif_pool_gen = 1; // uniform pool rollovers + 1 (vglReserveUniformCircularPoolBuffer)
+diff --git a/source/utils/gxm_utils.h b/source/utils/gxm_utils.h
+index 2447bb8..a97c52a 100644
+--- a/source/utils/gxm_utils.h
++++ b/source/utils/gxm_utils.h
+@@ -28,6 +28,7 @@ extern void *vgl_def_frag_buf;
+ extern void *vgl_def_vert_buf;
+ extern SceGxmContext *gxm_context;
+ 
++extern uint32_t vgl_unif_pool_gen; // counts uniform pool rollovers (custom_shaders.c VGL_DRAWCACHE_UNIREUSE)
+ void vglSetupUniformCircularPool(void);
+ void *vglReserveUniformCircularPoolBuffer(uint32_t size);
+ 
 diff --git a/source/vgl.c b/source/vgl.c
-index 014e790..830653e 100644
+index a00f689..42d9bc6 100644
 --- a/source/vgl.c
 +++ b/source/vgl.c
-@@ -130,6 +130,10 @@ static uint8_t *circular_data_pool_limit;
+@@ -158,6 +158,10 @@ static uint8_t *circular_data_pool_limit;
  #endif
  uint32_t circular_data_pool_size = CIRCULAR_POOL_SIZE_DEF;
  uint8_t *vgl_reserve_data_pool(uint32_t size) {
@@ -104,34 +471,7 @@ index 014e790..830653e 100644
  #ifndef CIRCULAR_POOL_SPEEDHACK
  	uint8_t *res = circular_data_pool_ptr[vgl_circular_idx];
  	circular_data_pool_ptr[vgl_circular_idx] += size;
-@@ -206,23 +210,11 @@ GLboolean vglInitWithCustomSizes(int pool_size, int width, int height, int ram_p
- 	sceIoMkdir(vgl_shader_cache_path, 0777);
- 	sprintf(fname, "%s/v", vgl_shader_cache_path);
- 	sceIoMkdir(fname, 0777);
--	char dirname[256];
--	sprintf(dirname, "%s/00", fname);
--	GLboolean skip_creation = sceIoMkdir(dirname, 0777) != 0;
--	if (!skip_creation) {
--		for (int i = 1; i <= 0xFF; i++) {
--			sprintf(dirname, "%s/%02X", fname, i);
--			sceIoMkdir(dirname, 0777);
--		}
--	}
- 	sprintf(fname, "%s/f", vgl_shader_cache_path);
- 	sceIoMkdir(fname, 0777);
--	if (!skip_creation) {
--		for (int i = 0; i <= 0xFF; i++) {
--			sprintf(dirname, "%s/%02X", fname, i);
--			sceIoMkdir(dirname, 0777);
--		}
--	}
-+	// Shaders are kept flat in v/ and f/ (custom_shaders.c): the 2x256 hash
-+	// subfolders took minutes to make on a memory card, and ~200 ms each
-+	// when made on first use.
- #endif
- 	// Check if framebuffer size is valid
- 	GLboolean res_fallback = GL_FALSE;
-@@ -785,6 +777,15 @@ void vglSetShaderCachePath(const char *path) {
+@@ -853,6 +857,15 @@ void vglSetShaderCachePath(const char *path) {
  #endif
  }
  
@@ -148,15 +488,33 @@ index 014e790..830653e 100644
  	shark_set_shader_association_path(path);
  }
 diff --git a/source/vitaGL.h b/source/vitaGL.h
-index eeec610..edf4c0d 100644
+index 332d7f4..c043707 100644
 --- a/source/vitaGL.h
 +++ b/source/vitaGL.h
-@@ -1259,6 +1259,8 @@ void vglSetShaderAssociationPath(const char *path);
+@@ -1125,6 +1125,17 @@ void vglVertexAttribPointerMapped(GLuint index, const GLvoid *pointer);
+ // Get the compiled shader binary of a given GL shader.
+ void vglGetShaderBinary(GLuint index, GLsizei bufSize, GLsizei *length, void *binary);
+ 
++// vgx draw caches (custom_shaders.c; all off by default): VGL_DRAWCACHE_FRAGMEMO keeps each program's patched fragment programs
++// by blend info and target mode, VGL_DRAWCACHE_UNIREUSE points a program whose uniforms did not change at the ring copy of its
++// last upload instead of copying its default uniform buffers again. vglGetDrawCacheStats fills 8 running counters: fragment
++// programs patched, memo hits, vertex buffer copies, vertex re-uses, fragment copies, fragment re-uses, vertex bytes, fragment bytes.
++#define VGL_DRAWCACHE_FRAGMEMO 1
++#define VGL_DRAWCACHE_UNIREUSE 2
++void vglSetDrawCaches(uint32_t flags);
++void vglGetDrawCacheStats(uint32_t *stats);
++// GXM_STATE_CACHE builds: drop sceGxmSet{Fragment,Vertex}Program / SetFragmentTexture calls that set what the context holds (default on)
++void vglSetGxmStateCache(GLboolean on);
++
+ typedef enum {
+ 	VGL_MEM_VRAM, // CDRAM
+ 	VGL_MEM_RAM, // USER_RW RAM
+@@ -1290,6 +1301,8 @@ void vglSetShaderAssociationPath(const char *path);
  
  // Overloads the shader cache path when HAVE_SHADER_CACHE=1 is used. Must be called before vglInit*. Default value: ux0:data/shader_cache.
  void vglSetShaderCachePath(const char *path);
 +// A read-only fallback for the shader cache (same layout as the cache root), e.g. shaders shipped in app0:. Requires HAVE_SHADER_CACHE.
 +void vglSetShaderCacheSeedPath(const char *path);
  
- // Change the lifetime for a texture to be considered cacheable. Requires HAVE_TEXTURE_CACHE.
- void vglSetTextureCacheFrequency(GLuint freq);
+ // Overloads the default vitaGL boot splashscreen with a custom one. Not compatible with NO_SPLASHSCREEN=1.
+ void vglSetupCustomSplashscreen(vglSplashCallback init_callback, vglSplashCallback term_callback, vglSplashCallback main_callback, GLboolean clear_screen);
