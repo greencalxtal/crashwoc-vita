@@ -2,6 +2,7 @@
 /decomp/
 /build*/
 /shader-seed/
+/pgo-data/
 /dist/
 *.vpk
 __pycache__/

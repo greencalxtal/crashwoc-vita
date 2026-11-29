@@ -31,6 +31,9 @@ static int g_headless_frames = -1;
  * bench_summary.py drops the first window after a load, so n-1 are kept. */
 static int g_steady_want, g_steady_from, g_steady_n, g_steady_load;
 int port_frame_count(void) { return g_frames; }
+/* port_pgo.c, only in a CWOC_PGO=gen build: weak, so the code that calls it
+   has the same shape in the build that uses the profile */
+extern void port_pgo_dump(void) __attribute__((weak));
 
 /* GXRenderModeObj (NTSC 640x448 EFB) for GS_Init. */
 void port_thread_register(const char *name); /* CPU census (below) */
@@ -800,6 +803,7 @@ void DEMOSwapBuffers(void) {
 #ifdef PORT_FNPROF
             { extern void port_fnprof_dump(void); port_fnprof_dump(); }
 #endif
+            if (port_pgo_dump) port_pgo_dump(); /* CWOC_PGO=gen: the profile (port_pgo.c) */
             port_log("reached --frames %d, exiting (CWOC_STEADY: %d steady windows)", g_frames, g_steady_n);
 #ifdef PORT_VITA
             sceKernelExitProcess(0);
@@ -812,6 +816,7 @@ void DEMOSwapBuffers(void) {
 #ifdef PORT_FNPROF
         { extern void port_fnprof_dump(void); port_fnprof_dump(); }
 #endif
+        if (port_pgo_dump) port_pgo_dump(); /* CWOC_PGO=gen: the profile (port_pgo.c) */
         port_log("reached --frames %d, exiting", g_headless_frames);
 #ifdef PORT_VITA
         /* not exit(): newlib's cleanup closes every FILE while the SDL audio

@@ -87,6 +87,11 @@ option(CWOC_FNPROF "Vita: count function entries for the hot function order (mea
 if(NOT CWOC_FNPROF)
   list(REMOVE_ITEM PORT_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/port_fnprof.c)
 endif()
+# profile dump (port_pgo.c): only in a CWOC_PGO=gen build
+set(CWOC_PGO "" CACHE STRING "Vita: profile-guided optimisation: gen (training build) or use")
+if(NOT CWOC_PGO STREQUAL "gen")
+  list(REMOVE_ITEM PORT_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/port_pgo.c)
+endif()
 set_source_files_properties(${PORT_SOURCES} PROPERTIES COMPILE_DEFINITIONS PORT_PLATFORM_SOURCE=1)
 # Game-side reimplementations written for the port (missing asm functions).
 file(GLOB PORT_GAME_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/game/*.c)
@@ -248,6 +253,34 @@ if(PORT_VITA)
     target_link_options(crashwoc PRIVATE ${_fnp})
     target_compile_definitions(cwoc_objs PRIVATE PORT_FNPROF=1)
     message(STATUS "function entry counts: on")
+  endif()
+  # CWOC_PGO=gen|use, CWOC_PGO_DIR=<profile dir>: profile-guided optimisation
+  # (scripts/pgo_train.py). -fprofile-prefix-path: the .gcda names are the
+  # object paths relative to the build dir, so the training build and the
+  # build that uses the profile may live in different dirs. Edge counters
+  # only: VitaSDK's libgcov has no value profilers (indirect calls, top-N).
+  set(CWOC_PGO_DIR "" CACHE PATH "profile data dir (.gcda files)")
+  if(CWOC_PGO STREQUAL "gen")
+    set(_pgo -fprofile-generate=${CWOC_PGO_DIR} -fprofile-prefix-path=${CMAKE_BINARY_DIR}
+        -fprofile-info-section=gcov_info -fno-profile-values -fprofile-update=single)
+  elseif(CWOC_PGO STREQUAL "use")
+    set(_pgo -fprofile-use=${CWOC_PGO_DIR} -fprofile-prefix-path=${CMAKE_BINARY_DIR}
+        -fprofile-partial-training -Wno-missing-profile)
+    # the generated units live in each build dir: same code, but their path is
+    # in GCC's line checksum. Only that check fails ("source locations ...
+    # changed"), and GCC still uses the counters then.
+    set_property(SOURCE ${RECOMP_C} ${DOL_DATA_C} APPEND PROPERTY COMPILE_OPTIONS -Wno-coverage-mismatch)
+  elseif(CWOC_PGO)
+    message(FATAL_ERROR "CWOC_PGO: gen, use or empty")
+  endif()
+  if(CWOC_PGO)
+    if(NOT CWOC_PGO_DIR)
+      message(FATAL_ERROR "CWOC_PGO needs CWOC_PGO_DIR")
+    endif()
+    target_compile_options(cwoc_objs PRIVATE ${_pgo})
+    target_compile_options(crashwoc PRIVATE ${_pgo})
+    target_link_options(crashwoc PRIVATE ${_pgo})
+    message(STATUS "PGO: ${CWOC_PGO} (${CWOC_PGO_DIR})")
   endif()
   # CWOC_HOTORDER=<linker script>: the functions that run during play first
   # in .text, in the order scripts/hot_order.py wrote (the default Vita

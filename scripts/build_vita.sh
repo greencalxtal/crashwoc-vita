@@ -49,6 +49,16 @@ fi
 if [ -n "${CWOC_HOTORDER+x}" ]; then
   extra+=("-DCWOC_HOTORDER=${CWOC_HOTORDER}")
 fi
+# CWOC_PGO=gen: profile-generating build in build-vita-pgogen; CWOC_PGO=use:
+# build with the profile; CWOC_PGO_DIR: the .gcda dir (default pgo-data/,
+# scripts/pgo_train.py); CWOC_PGO="" turns it off in an existing build dir
+pgodir="${CWOC_PGO_DIR:-$here/pgo-data}"
+if [ "${CWOC_PGO:-}" = "gen" ]; then
+  bdir="$here/build-vita-pgogen"
+  extra+=("-DCWOC_PGO=gen" "-DCWOC_PGO_DIR=$pgodir")
+elif [ -n "${CWOC_PGO+x}" ]; then
+  extra+=("-DCWOC_PGO=${CWOC_PGO}" "-DCWOC_PGO_DIR=$pgodir")
+fi
 # link-time optimisation (port/CMakeLists.txt) by default; CWOC_LTO=0: the
 # plain -O2 build, in <dir>-nolto
 if [ "${CWOC_LTO:-1}" = "0" ]; then
