@@ -1400,38 +1400,48 @@ static void bind_tex(int unit, GLuint tex) {
 
 /* render thread: the small 3D target of CWOC_RES3D (port_gx_begin_frame) */
 static int g_rt_lowres;            /* the 3D target is bound */
-static GLuint g_r3_fbo, g_r3_tex, g_r3_rb;
-static int g_r3_w, g_r3_h, g_r3_dw, g_r3_dh; /* target size, and the drawable it was made for */
+static GLuint g_r3_fbo;            /* the 3D target of this frame */
+static int g_r3_w, g_r3_h;         /* its size */
 static unsigned g_r3_frames, g_r3_hud, g_r3_late;
-static int g_res3d_pct_rt;         /* copy of the percent for the render thread (set at init) */
+static int g_res3d_pct_rt;         /* percent of the frame being drawn (render thread, from CMD_CLEAR) */
 static int g_res3d_dyn;            /* 1: the controller below decides (default); 0: always low (CWOC_RES3D=N) */
-static volatile int g_res3d_low;   /* render thread -> game thread: draw the 3D small from the next frame */
+#define RES3D_MAXSTEPS 4
+static int g_res3d_step[RES3D_MAXSTEPS], g_res3d_nstep; /* CWOC_RES3D_STEPS, largest first (default 85) */
+static volatile int g_res3d_low;   /* render thread -> game thread: 0 native, L: the 3D at step L-1 from the next frame */
 
-/* Dynamic 3D resolution: the 3D goes small only while the GPU sets the frame
- * rate. The render thread measures, per 0.5 s window, the time between
- * presents (T) and the time blocked in the swap (S). GPU bound: S > 2.5 ms
- * and T over the target by 7 % (16.7 ms; 33.3 with the frame lock, where the
- * game thread sleeps instead). Lowering when the GPU did not even fill a 60 Hz
+/* Dynamic 3D resolution: the 3D goes smaller only while the GPU sets the
+ * frame rate, one step at a time (CWOC_RES3D_STEPS, default 85 % only: with
+ * 93,85 jungle_mv lost 1.1 fps and castle 0.35, from the windows spent going
+ * through 93 % and the probes back to it; a fixed 93 % costs 2-3 fps).
+ * The render thread measures, per 0.5 s window, the time between presents
+ * (T) and the time blocked in the swap (S). GPU bound: S > 2.5 ms and T over
+ * the target by 7 % (16.7 ms; 33.3 with the frame lock, where the game
+ * thread sleeps instead). Lowering when the GPU did not even fill a 60 Hz
  * frame would cost sharpness for nothing, and at the 60 cap the swap waits
  * for the vblank, not for the GPU.
- * - native: 2 GPU-bound windows in a row -> small; T is kept as the native
- *   GPU cost (gnat)
- * - small: still GPU bound -> stay. Else back to native (a probe) after 2
- *   windows in a row with the CPU alone clearly slower than the native GPU
- *   was (T >= 1.05 gnat), or after a hold (8 s). Not when small reaches the
- *   60 cap: that says nothing of native (widescreen play: small at 60, native
- *   GPU bound at ~48, 28 such round trips in a session). A probe that is GPU
- *   bound within 2 windows goes back small and doubles the hold (up to
- *   64 s); one that lasts 4 s resets it. */
+ * - level L (0 = native): 2 GPU-bound windows in a row -> one step smaller;
+ *   T is kept as the GPU cost of level L (gcost[L])
+ * - level L > 0, not GPU bound: one step back up (a probe) after 2 windows
+ *   in a row with the CPU alone clearly slower than the GPU at the level
+ *   above was (T >= 1.05 gcost[L-1]), or after a hold (8 s). Not when it
+ *   reaches the 60 cap: that says nothing of the level above (widescreen
+ *   play: small at 60, native GPU bound at ~48, 28 such round trips in a
+ *   session). A probe that is GPU bound within 2 windows, or slower than
+ *   the level below was by 4 % for 2 windows in a row (the GPU can cost
+ *   frames without blocking the swap: jungle at a fixed 93 % runs 3 fps
+ *   slower than at 85 % with a swap wait under 1 ms), goes back down and
+ *   doubles that level's hold (up to 64 s); one that lasts 4 s resets it. */
 static void rt_res3d_ctrl(uint64_t t_swap0, uint64_t now) {
     extern int port_pace_lock_on(void);
     static uint64_t last, win_t0, low_at, probe_at, probe_t0;
     static double sum_s;
-    static int n, streak, exits, probing, hold_ms = 8000;
-    static double gnat;
+    static int n, streak, exits, probing, slow;
+    static double tbelow; /* T of the level below when a probe went up */
+    static int hold_ms[RES3D_MAXSTEPS + 1] = { 8000, 8000, 8000, 8000, 8000 };
+    static double gcost[RES3D_MAXSTEPS + 1];
     double T, S, target;
-    int gpu;
-    if (!g_res3d_dyn || !g_res3d_pct_rt) return;
+    int gpu, lv;
+    if (!g_res3d_dyn || !g_res3d_nstep) return;
     if (!last || now - last > 100000) { /* start, or a load / long hitch: start a new window */
         last = win_t0 = now;
         sum_s = 0;
@@ -1449,32 +1459,46 @@ static void rt_res3d_ctrl(uint64_t t_swap0, uint64_t now) {
     n = 0;
     target = port_pace_lock_on() ? 33333.0 : 16667.0;
     gpu = S > 2500.0 && T > target * 1.07;
-    if (!g_res3d_low) {
-        if (probing && !gpu && now - probe_t0 >= 4000000) { probing = 0; hold_ms = 8000; }
-        if (!gpu) { streak = 0; return; }
+    lv = g_res3d_low;
+    /* a probe up to lv that lasted: the level below keeps its first hold */
+    if (probing && !gpu && now - probe_t0 >= 4000000) { probing = 0; hold_ms[lv + 1] = 8000; }
+    /* a probe that made the frame slower without the swap showing it counts as GPU bound */
+    if (probing && !gpu) {
+        if (T > tbelow * 1.04 && T > target * 1.03) {
+            if (++slow >= 2) gpu = 1, streak = 1;
+        } else
+            slow = 0;
+    }
+    if (gpu) {
+        exits = 0;
+        if (lv >= g_res3d_nstep) return; /* the smallest step: stay */
         if (++streak < 2) return;
         streak = 0;
-        if (probing) hold_ms = hold_ms * 2 > 64000 ? 64000 : hold_ms * 2;
+        if (probing) hold_ms[lv + 1] = hold_ms[lv + 1] * 2 > 64000 ? 64000 : hold_ms[lv + 1] * 2;
         probing = 0;
-        gnat = T;
-        g_res3d_low = 1;
+        gcost[lv] = T;
+        g_res3d_low = ++lv;
         low_at = now;
-        probe_at = now + (uint64_t)hold_ms * 1000;
-        port_log("gx: 3D at %d%% (GPU bound: frame %.1f ms, swap wait %.1f ms; next try native in %d s)", g_res3d_pct_rt,
-                 T / 1000.0, S / 1000.0, hold_ms / 1000);
+        probe_at = now + (uint64_t)hold_ms[lv] * 1000;
+        port_log("gx: 3D at %d%% (GPU bound: frame %.1f ms, swap wait %.1f ms; next try %d%% in %d s)",
+                 g_res3d_step[lv - 1], T / 1000.0, S / 1000.0, lv > 1 ? g_res3d_step[lv - 2] : 100, hold_ms[lv] / 1000);
         return;
     }
-    if (gpu) { exits = 0; return; }
-    if (T >= gnat * 1.05) exits++;
+    streak = 0;
+    if (!lv) return;
+    if (T >= gcost[lv - 1] * 1.05) exits++;
     else exits = 0;
     if (exits >= 2 || now >= probe_at) {
         exits = 0;
-        g_res3d_low = 0;
+        g_res3d_low = --lv;
         probing = 1;
+        slow = 0;
+        tbelow = T;
         probe_t0 = now;
-        streak = 0;
-        port_log("gx: 3D native again after %.1f s (frame %.1f ms, swap wait %.1f ms, native was %.1f ms)",
-                 (now - low_at) / 1e6, T / 1000.0, S / 1000.0, gnat / 1000.0);
+        port_log("gx: 3D at %d%% again after %.1f s (frame %.1f ms, swap wait %.1f ms, there it was %.1f ms)",
+                 lv ? g_res3d_step[lv - 1] : 100, (now - low_at) / 1e6, T / 1000.0, S / 1000.0, gcost[lv] / 1000.0);
+        low_at = now;
+        probe_at = now + (uint64_t)hold_ms[lv] * 1000;
     }
 }
 
@@ -1487,35 +1511,45 @@ static void r3_map(int *x, int *y, int *w, int *h) {
     *x = x0; *y = y0; *w = x1 - x0; *h = y1 - y0;
 }
 
-/* bind the 3D target (made, or remade when the drawable changed size) */
-static void r3_bind(void) {
-    int w = (g_draw_w * g_res3d_pct_rt + 50) / 100, h = (g_draw_h * g_res3d_pct_rt + 50) / 100;
-    if (!g_r3_fbo || g_r3_dw != g_draw_w || g_r3_dh != g_draw_h) {
-        if (g_r3_fbo) {
-            glDeleteFramebuffers(1, &g_r3_fbo);
-            glDeleteRenderbuffers(1, &g_r3_rb);
-            glDeleteTextures(1, &g_r3_tex);
+/* bind the 3D target of a percent (made, or remade when the drawable changed
+ * size). One target per percent: drawing a smaller percent into a corner of
+ * a bigger target moved the picture (vitaGL's viewport and blit do not put
+ * the origin of a framebuffer on the same side). */
+static void r3_bind(int pct) {
+    static struct { GLuint fbo, tex, rb; int pct, w, h, dw, dh; } t[RES3D_MAXSTEPS + 1];
+    int i, w = (g_draw_w * pct + 50) / 100, h = (g_draw_h * pct + 50) / 100;
+    for (i = 0; i < RES3D_MAXSTEPS && t[i].pct && t[i].pct != pct; i++)
+        ;
+    if (!t[i].fbo || t[i].pct != pct || t[i].dw != g_draw_w || t[i].dh != g_draw_h) {
+        if (t[i].fbo) {
+            glDeleteFramebuffers(1, &t[i].fbo);
+            glDeleteRenderbuffers(1, &t[i].rb);
+            glDeleteTextures(1, &t[i].tex);
         }
         if (g_active_unit != 0) {
             glActiveTexture(GL_TEXTURE0);
             g_active_unit = 0;
         }
-        glGenTextures(1, &g_r3_tex);
-        glBindTexture(GL_TEXTURE_2D, g_r3_tex);
+        glGenTextures(1, &t[i].tex);
+        glBindTexture(GL_TEXTURE_2D, t[i].tex);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        g_bound[0] = g_r3_tex;
-        glGenFramebuffers(1, &g_r3_fbo);
-        glBindFramebuffer(GL_FRAMEBUFFER, g_r3_fbo);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g_r3_tex, 0);
-        glGenRenderbuffers(1, &g_r3_rb);
-        glBindRenderbuffer(GL_RENDERBUFFER, g_r3_rb);
+        g_bound[0] = t[i].tex;
+        glGenFramebuffers(1, &t[i].fbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, t[i].fbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t[i].tex, 0);
+        glGenRenderbuffers(1, &t[i].rb);
+        glBindRenderbuffer(GL_RENDERBUFFER, t[i].rb);
         glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, w, h);
-        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, g_r3_rb);
-        g_r3_w = w; g_r3_h = h; g_r3_dw = g_draw_w; g_r3_dh = g_draw_h;
-        port_log("gx: 3D target %dx%d for a %dx%d drawable (%d%%)", w, h, g_draw_w, g_draw_h, g_res3d_pct_rt);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, t[i].rb);
+        t[i].pct = pct; t[i].w = w; t[i].h = h; t[i].dw = g_draw_w; t[i].dh = g_draw_h;
+        port_log("gx: 3D target %dx%d for a %dx%d drawable (%d%%)", w, h, g_draw_w, g_draw_h, pct);
     }
+    g_res3d_pct_rt = pct;
+    g_r3_fbo = t[i].fbo;
+    g_r3_w = t[i].w;
+    g_r3_h = t[i].h;
     glBindFramebuffer(GL_FRAMEBUFFER, g_r3_fbo);
     g_rt_lowres = 1;
 }
@@ -2493,7 +2527,7 @@ typedef struct {
          * arena, over vertex page 'page', with model-view matrix set 'mtx' */
         struct { ShaderEntry *sh; u32 first, n; int st, mtx, page; int texslot[MAX_TEV]; } sdraw;
         struct { int slot, w, h; u8 *rgba; } up;
-        struct { GXColor col; int lowres; } clear;
+        struct { GXColor col; int lowres; } clear; /* lowres: percent of the 3D target, 0 native */
         struct { void *dest; int w, h, rx, ry, rw, rh; } copy;
         struct { int frame; } present;
     } u;
@@ -3976,7 +4010,7 @@ static void exec_cmds(int f, int from, int to) {
         case CMD_CLEAR:
             g_gl.valid = 0;
             if (c->u.clear.lowres) {
-                r3_bind();
+                r3_bind(c->u.clear.lowres);
                 g_r3_frames++;
                 glDisable(GL_SCISSOR_TEST);
                 glViewport(0, 0, g_r3_w, g_r3_h);
@@ -4028,7 +4062,7 @@ static void exec_cmds(int f, int from, int to) {
             rt_icons(c->u.present.frame);
             t0 = port_prof_now();
             if (g_r3_frames >= 300) {
-                port_log("gx: 3D at %d%%: %u frames, scaled up at the HUD %u, at the swap %u", g_res3d_pct_rt, g_r3_frames,
+                port_log("gx: 3D small: %u frames (now %d%%), scaled up at the HUD %u, at the swap %u", g_r3_frames, g_res3d_pct_rt,
                          g_r3_hud, g_r3_late);
                 g_r3_frames = g_r3_hud = g_r3_late = 0;
             }
@@ -5537,11 +5571,12 @@ static void exec_copy(const RCmd *c) {
  * screen when the HUD scene starts (tbslotBegin slot 31, crashlib.c); the
  * HUD, menus and fades are drawn at the native resolution on top. A frame is
  * a game frame when the one before it had a HUD scene, so title screens and
- * menus outside the game stay native. Unset: 85 %, only while the GPU sets
- * the frame rate (rt_res3d_ctrl); N: always N %; 0: off. */
+ * menus outside the game stay native. Unset: only while the GPU sets the
+ * frame rate, in the steps of CWOC_RES3D_STEPS (default "85", e.g. "93,85",
+ * rt_res3d_ctrl); N: always N %; 0: off. */
 static int g_res3d_pct;         /* game thread: requested percent (0 = off) */
 static int g_hud_prev;          /* game thread: the last frame had a HUD scene */
-static int g_frame_lowres;      /* game thread: this frame's 3D goes to the small target */
+static int g_frame_lowres;      /* game thread: percent of this frame's 3D in the small target (0: native) */
 static int g_frame_composited;  /* game thread: the composite of this frame was emitted */
 
 void port_gx_begin_frame(void) {
@@ -5550,7 +5585,10 @@ void port_gx_begin_frame(void) {
     GP_FRAME_BEGIN();
     g_frame++;
     if (g_trace > 0 && port_frame_count() >= g_trace_from) port_log("gx: frame %d", port_frame_count());
-    g_frame_lowres = g_res3d_pct > 0 && g_hud_prev && (!g_res3d_dyn || g_res3d_low);
+    {
+        int lv = g_res3d_low;
+        g_frame_lowres = !g_hud_prev ? 0 : !g_res3d_dyn ? g_res3d_pct : lv ? g_res3d_step[lv - 1] : 0;
+    }
     g_frame_composited = 0;
     g_hud_prev = 0;
     rq_ensure(1, 0, 0);
@@ -5604,12 +5642,28 @@ void port_gx_init(void) {
     g_fps_raw = getenv("CWOC_FPS") && getenv("CWOC_FPS")[0] == '2';
     {
         const char *e = getenv("CWOC_RES3D");
+        const char *st = getenv("CWOC_RES3D_STEPS");
+        char buf[64];
+        int k;
         g_res3d_dyn = !e || !e[0];
-        g_res3d_pct = g_res3d_dyn ? 85 : atoi(e);
+        g_res3d_nstep = 0;
+        for (st = st && st[0] ? st : "85"; *st && g_res3d_nstep < RES3D_MAXSTEPS;) {
+            int v = atoi(st);
+            if (v >= 25 && v < 100 && (!g_res3d_nstep || v < g_res3d_step[g_res3d_nstep - 1]))
+                g_res3d_step[g_res3d_nstep++] = v;
+            while (*st && *st != ',') st++;
+            if (*st) st++;
+        }
+        g_res3d_pct = g_res3d_dyn ? (g_res3d_nstep ? g_res3d_step[g_res3d_nstep - 1] : 0) : atoi(e);
         if (g_res3d_pct < 25 || g_res3d_pct >= 100) g_res3d_pct = 0;
+        if (!g_res3d_dyn) g_res3d_nstep = 0;
         g_res3d_pct_rt = g_res3d_pct;
+        buf[0] = 0;
+        for (k = 0; k < g_res3d_nstep; k++)
+            snprintf(buf + strlen(buf), sizeof(buf) - strlen(buf), "%s%d%%", k ? ", " : "", g_res3d_step[k]);
         if (!g_res3d_pct) port_log("gx: 3D resolution native (CWOC_RES3D)");
-        else port_log("gx: 3D resolution %d%% %s", g_res3d_pct, g_res3d_dyn ? "while the GPU sets the frame rate" : "always (CWOC_RES3D)");
+        else if (g_res3d_dyn) port_log("gx: 3D resolution in steps of %s while the GPU sets the frame rate", buf);
+        else port_log("gx: 3D resolution %d%% always (CWOC_RES3D)", g_res3d_pct);
     }
     if (g_gpuexp) port_log("gx: GPU experiment '%c' (measurement only)", g_gpuexp);
     g_trace = getenv("CWOC_GXTRACE") ? atoi(getenv("CWOC_GXTRACE")) : 0;
