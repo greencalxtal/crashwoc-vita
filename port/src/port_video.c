@@ -744,6 +744,9 @@ void DEMOSwapBuffers(void) {
 #ifdef PORT_PPCPROF
     { extern void port_ppcprof_frame(void); port_ppcprof_frame(); }
 #endif
+#ifdef PORT_FNPROF
+    { extern void port_fnprof_frame(int); port_fnprof_frame(g_frames); }
+#endif
     now = SDL_GetTicks();
     {
         /* loading shows up as one very long frame: say where the time went */
@@ -794,6 +797,9 @@ void DEMOSwapBuffers(void) {
         g_last_report = now;
         if (g_steady_want > 0 && g_steady_n >= g_steady_want) {
             port_gx_finish();
+#ifdef PORT_FNPROF
+            { extern void port_fnprof_dump(void); port_fnprof_dump(); }
+#endif
             port_log("reached --frames %d, exiting (CWOC_STEADY: %d steady windows)", g_frames, g_steady_n);
 #ifdef PORT_VITA
             sceKernelExitProcess(0);
@@ -803,6 +809,9 @@ void DEMOSwapBuffers(void) {
     }
     if (g_headless_frames > 0 && g_frames >= g_headless_frames) {
         port_gx_finish();
+#ifdef PORT_FNPROF
+        { extern void port_fnprof_dump(void); port_fnprof_dump(); }
+#endif
         port_log("reached --frames %d, exiting", g_headless_frames);
 #ifdef PORT_VITA
         /* not exit(): newlib's cleanup closes every FILE while the SDL audio

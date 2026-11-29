@@ -38,6 +38,17 @@ if [ -n "${CWOC_PPCPROF:-}" ]; then
   bdir="$here/build-vita-ppcprof"
   extra+=("-DCWOC_PPCPROF=ON")
 fi
+# CWOC_FNPROF=1: measurement build counting function entries
+# (port/src/port_fnprof.c) in build-vita-fnprof
+if [ -n "${CWOC_FNPROF:-}" ]; then
+  bdir="$here/build-vita-fnprof"
+  extra+=("-DCWOC_FNPROF=ON")
+fi
+# CWOC_HOTORDER=<linker script from scripts/hot_order.py>: hot functions first
+# in .text ("" turns it off in an existing build dir)
+if [ -n "${CWOC_HOTORDER+x}" ]; then
+  extra+=("-DCWOC_HOTORDER=${CWOC_HOTORDER}")
+fi
 # link-time optimisation (port/CMakeLists.txt) by default; CWOC_LTO=0: the
 # plain -O2 build, in <dir>-nolto
 if [ "${CWOC_LTO:-1}" = "0" ]; then

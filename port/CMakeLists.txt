@@ -82,6 +82,11 @@ option(CWOC_PPCPROF "Vita: sample which ppc2c-translated function the game threa
 if(NOT CWOC_PPCPROF)
   list(REMOVE_ITEM PORT_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/port_ppcprof.c)
 endif()
+# function entry counts (port_fnprof.c): only in a -DCWOC_FNPROF=ON build
+option(CWOC_FNPROF "Vita: count function entries for the hot function order (measurement build)" OFF)
+if(NOT CWOC_FNPROF)
+  list(REMOVE_ITEM PORT_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/port_fnprof.c)
+endif()
 set_source_files_properties(${PORT_SOURCES} PROPERTIES COMPILE_DEFINITIONS PORT_PLATFORM_SOURCE=1)
 # Game-side reimplementations written for the port (missing asm functions).
 file(GLOB PORT_GAME_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/game/*.c)
@@ -233,6 +238,27 @@ if(PORT_VITA)
     # port_boltrock), which LTO does not see: keep that unit a normal object
     set_property(SOURCE ${SRC}/gamecode/vehicle.c APPEND PROPERTY COMPILE_OPTIONS -fno-lto)
     message(STATUS "LTO: on")
+  endif()
+  # CWOC_FNPROF=ON: every function counts its entries (port_fnprof.c), the
+  # input of scripts/hot_order.py
+  if(CWOC_FNPROF)
+    set(_fnp -finstrument-functions -finstrument-functions-exclude-file-list=port_fnprof.c)
+    target_compile_options(cwoc_objs PRIVATE ${_fnp})
+    target_compile_options(crashwoc PRIVATE ${_fnp})
+    target_link_options(crashwoc PRIVATE ${_fnp})
+    target_compile_definitions(cwoc_objs PRIVATE PORT_FNPROF=1)
+    message(STATUS "function entry counts: on")
+  endif()
+  # CWOC_HOTORDER=<linker script>: the functions that run during play first
+  # in .text, in the order scripts/hot_order.py wrote (the default Vita
+  # linker script with that list at the start of .text)
+  set(CWOC_HOTORDER "" CACHE FILEPATH "linker script from scripts/hot_order.py")
+  if(CWOC_HOTORDER)
+    target_compile_options(cwoc_objs PRIVATE -ffunction-sections)
+    target_compile_options(crashwoc PRIVATE -ffunction-sections)
+    target_link_options(crashwoc PRIVATE -ffunction-sections "-Wl,-T,${CWOC_HOTORDER}")
+    set_property(TARGET crashwoc APPEND PROPERTY LINK_DEPENDS "${CWOC_HOTORDER}")
+    message(STATUS "hot function order: ${CWOC_HOTORDER}")
   endif()
   # vita-elf-create appends ~4 KB of module data after the text segment and
   # fails ("segment 1 overlaps") when the text ends just below the 64 KB
