@@ -1350,6 +1350,8 @@ typedef struct {
     u32 last_use;
     u32 checked; /* frame in which the contents hash was last verified */
     int amin;    /* lowest texel alpha (nodisc_variant) */
+    u8 *amask;   /* textures up to 256x256 with texels of alpha 0: one bit per 4x4
+                  * block that has a texel of alpha > 0 (fx_trim), else NULL */
     /* render thread */
     GLuint gltex;
     int wrap_s, wrap_t; /* GL wrap modes currently set on the texture (-1: unknown) */
@@ -1856,15 +1858,39 @@ static int get_texture(const PortTexObj *t) {
             if (*a < m) m = *a;
         e->amin = m;
     }
-    if (getenv("CWOC_TEXDUMP")) {
+    free(e->amask);
+    e->amask = NULL;
+    if (e->amin == 0 && t->width <= 256 && t->height <= 256 && !(t->width & 3) && !(t->height & 3)) {
+        int bw = t->width >> 2, bh = t->height >> 2, bx, by, x, y;
+        e->amask = calloc(1, (size_t)(bw * bh + 7) >> 3);
+        for (by = 0; e->amask && by < bh; by++)
+            for (bx = 0; bx < bw; bx++) {
+                int nz = 0;
+                for (y = 0; y < 4 && !nz; y++)
+                    for (x = 0; x < 4; x++)
+                        if (rgba[(((size_t)(by * 4 + y) * t->width) + bx * 4 + x) * 4 + 3]) { nz = 1; break; }
+                if (nz) e->amask[(by * bw + bx) >> 3] |= (u8)(1 << ((by * bw + bx) & 7));
+            }
+    }
+    if (getenv("CWOC_TEXDUMP") && (!getenv("CWOC_TEXDUMP_W") || atoi(getenv("CWOC_TEXDUMP_W")) == t->width)) {
+        /* CWOC_TEXDUMP_W=<width>: only that width, as RGBA PAM named by the image address */
         static int dumped;
         char path[256];
         FILE *f;
-        snprintf(path, sizeof(path), "%s/tex_%03d_%dx%d_f%d.ppm", getenv("CWOC_TEXDUMP"), dumped++, t->width, t->height, t->format);
+        int pam = getenv("CWOC_TEXDUMP_W") != NULL;
+        if (pam)
+            snprintf(path, sizeof(path), "%s/tex_%08x_%dx%d_f%d.pam", getenv("CWOC_TEXDUMP"), (unsigned)(uintptr_t)t->image, t->width, t->height, t->format);
+        else
+            snprintf(path, sizeof(path), "%s/tex_%03d_%dx%d_f%d.ppm", getenv("CWOC_TEXDUMP"), dumped++, t->width, t->height, t->format);
         f = fopen(path, "wb");
         if (f) {
-            fprintf(f, "P6\n%d %d\n255\n", t->width, t->height);
-            for (i = 0; i < t->width * t->height; i++) fwrite(rgba + i * 4, 1, 3, f);
+            if (pam) {
+                fprintf(f, "P7\nWIDTH %d\nHEIGHT %d\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n", t->width, t->height);
+                fwrite(rgba, 4, (size_t)t->width * t->height, f);
+            } else {
+                fprintf(f, "P6\n%d %d\n255\n", t->width, t->height);
+                for (i = 0; i < t->width * t->height; i++) fwrite(rgba + i * 4, 1, 3, f);
+            }
             fclose(f);
         }
     }
@@ -2154,6 +2180,7 @@ typedef struct {
     int blend_type, blend_src, blend_dst, z_enable, z_func, z_update, cull, alpha_update;
     float vp[6];
     int scissor[4];
+    int clip[4]; /* GC pixels: tile clip of the draw (fx_trim); w = 0: none */
     int num_tev;
     PortTexObj tex[MAX_TEV];
     int texvalid[MAX_TEV];
@@ -2230,6 +2257,7 @@ static struct {
     int vp[4], sc[4];
     float dr[2];
     int blend, bsrc, bdst, beq, zen, zfunc, zmask, amask, cull;
+    int clip_on;
     GLuint prog;
 } g_gl;
 
@@ -2318,7 +2346,32 @@ static void apply_state(const BatchState *b) {
         }
         g_gl.cull = cull;
     }
+#ifdef PORT_VITA
+    /* tile clip (fx_trim), last: vitaGL applies a pending scissor change first */
+    if (b->clip[2] > 0) {
+        int cw = (int)(b->clip[2] * sx), ch = (int)(b->clip[3] * sy);
+        int cx = g_off_x + (int)(b->clip[0] * sx);
+        int cy = g_win_h - (g_off_y + (int)(b->clip[1] * sy)) - ch;
+        if (g_rt_lowres) r3_map(&cx, &cy, &cw, &ch);
+        if (g_gpuexp == 'q') { cx /= 2; cy /= 2; cw /= 2; ch /= 2; }
+        vglRegionClip(cx - 2, cy - 2, cw + 4, ch + 4); /* + the integer truncations */
+        g_gl.clip_on = 1;
+    } else if (g_gl.clip_on) {
+        vglRegionClip(0, 0, 0, 0);
+        g_gl.clip_on = 0;
+    }
+#endif
     g_gl.valid = 1;
+}
+
+/* render thread: no tile clip left for draws outside apply_state */
+static void gl_clip_off(void) {
+#ifdef PORT_VITA
+    if (g_gl.clip_on) {
+        vglRegionClip(0, 0, 0, 0);
+        g_gl.clip_on = 0;
+    }
+#endif
 }
 
 static void set_uniforms(ShaderEntry *s, const BatchState *b, const int *texslot) {
@@ -3619,6 +3672,7 @@ static void rt_fps_overlay(void) {
     if (v < 0) return;
     snprintf(txt, sizeof(txt), "%d.%d", v / 10, v % 10);
     len = (int)strlen(txt);
+    gl_clip_off();
     g_gl.valid = 0;
     glViewport(0, 0, g_win_w, g_win_h);
     glEnable(GL_SCISSOR_TEST);
@@ -3835,12 +3889,14 @@ static void rt_icons(int frame) {
     int k = frame & (ICON_RING - 1), n, i;
     u8 sh;
     if (!g_icon_state) { /* at the first present (the logos), not at the first icon */
+        gl_clip_off();
         g_gl.valid = 0;
         g_icon_state = icon_init() ? 1 : -1;
     }
     if (__atomic_load_n(&g_icon_ring[k].frame, __ATOMIC_ACQUIRE) != frame) return;
     n = g_icon_ring[k].n;
     if (n <= 0 || g_icon_state < 0) return;
+    gl_clip_off();
     g_gl.valid = 0;
     sh = (u8)(g_icon_ring[k].shade * 255.0f + 0.5f);
     memset(v, 0, sizeof(GLVertex) * (size_t)n * 6);
@@ -4008,6 +4064,7 @@ static void exec_cmds(int f, int from, int to) {
             break;
         }
         case CMD_CLEAR:
+            gl_clip_off();
             g_gl.valid = 0;
             if (c->u.clear.lowres) {
                 r3_bind(c->u.clear.lowres);
@@ -4044,6 +4101,7 @@ static void exec_cmds(int f, int from, int to) {
             break;
         }
         case CMD_COMPOSITE:
+            gl_clip_off();
             if (g_rt_lowres) {
                 r3_composite();
                 g_gl.valid = 0;
@@ -4052,6 +4110,7 @@ static void exec_cmds(int f, int from, int to) {
             break;
         case CMD_PRESENT: {
             uint64_t t0;
+            gl_clip_off();
             if (g_rt_lowres) { /* no HUD scene this frame: scale up before the swap */
                 r3_composite();
                 g_gl.valid = 0;
@@ -4543,11 +4602,328 @@ static PortQuadVtx *quads_begin_impl(int maxq) {
     return (PortQuadVtx *)(g_bverts + g_bn);
 }
 
+/* CWOC_FXSTAT=1 (measurement only): screen pixels the particle quads cover,
+ * per texture and UV rect, logged every 300 frames */
+static int g_fxstat = -1;
+#define FXS_N 16
+static struct { const void *img; int w, h; float u0, v0, u1, v1; unsigned calls, quads; double px; u32 amin, amax; } g_fxs[FXS_N];
+static u32 g_fxs_frame0;
+static int fxs_clip(float (*p)[2], int n, int axis, float lim, int keep_below) {
+    float o[12][2];
+    int i, m = 0;
+    for (i = 0; i < n; i++) {
+        const float *a = p[i], *b = p[(i + 1) % n];
+        int ia = keep_below ? a[axis] <= lim : a[axis] >= lim, ib = keep_below ? b[axis] <= lim : b[axis] >= lim;
+        if (ia) { o[m][0] = a[0]; o[m][1] = a[1]; m++; }
+        if (ia != ib) {
+            float t = (lim - a[axis]) / (b[axis] - a[axis]);
+            o[m][0] = a[0] + (b[0] - a[0]) * t; o[m][1] = a[1] + (b[1] - a[1]) * t; m++;
+        }
+    }
+    memcpy(p, o, sizeof(float) * 2 * m);
+    return m;
+}
+static void fxstat_quads(const GLVertex *v, int nq) {
+    const float (*m)[4] = gx.posmtx[gx.cur_posmtx];
+    const float (*P)[4] = gx.proj;
+    const PortTexObj *t = g_bstate.texvalid[0] ? &g_bstate.tex[0] : NULL;
+    float sx = 960.0f / (gx.vp[2] > 0 ? gx.vp[2] : 640.0f), sy = 544.0f / (gx.vp[3] > 0 ? gx.vp[3] : 448.0f);
+    int q, k, e = -1;
+    for (k = 0; k < FXS_N; k++)
+        if (g_fxs[k].calls && g_fxs[k].img == (t ? t->image : NULL) && g_fxs[k].u0 == v[0].tex[0] && g_fxs[k].v0 == v[0].tex[1] &&
+            g_fxs[k].u1 == v[2].tex[0] && g_fxs[k].v1 == v[2].tex[1]) { e = k; break; }
+    if (e < 0)
+        for (k = 0; k < FXS_N; k++)
+            if (!g_fxs[k].calls) {
+                e = k;
+                g_fxs[k].img = t ? t->image : NULL; g_fxs[k].w = t ? t->width : 0; g_fxs[k].h = t ? t->height : 0;
+                g_fxs[k].u0 = v[0].tex[0]; g_fxs[k].v0 = v[0].tex[1]; g_fxs[k].u1 = v[2].tex[0]; g_fxs[k].v1 = v[2].tex[1];
+                g_fxs[k].amin = 255; g_fxs[k].amax = 0;
+                break;
+            }
+    if (e < 0) return;
+    g_fxs[e].calls++;
+    g_fxs[e].quads += (unsigned)nq;
+    for (q = 0; q < nq; q++, v += 4) {
+        float p[12][2], area = 0.0f;
+        int n = 4, ok = 1;
+        u32 a = v[0].clr[3];
+        if (a < g_fxs[e].amin) g_fxs[e].amin = a;
+        if (a > g_fxs[e].amax) g_fxs[e].amax = a;
+        for (k = 0; k < 4; k++) {
+            float x = v[k].pos[0], y = v[k].pos[1], z = v[k].pos[2];
+            float vx = m[0][0] * x + m[0][1] * y + m[0][2] * z + m[0][3];
+            float vy = m[1][0] * x + m[1][1] * y + m[1][2] * z + m[1][3];
+            float vz = m[2][0] * x + m[2][1] * y + m[2][2] * z + m[2][3];
+            float cx = P[0][0] * vx + P[0][1] * vy + P[0][2] * vz + P[0][3];
+            float cy = P[1][0] * vx + P[1][1] * vy + P[1][2] * vz + P[1][3];
+            float cw = P[3][0] * vx + P[3][1] * vy + P[3][2] * vz + P[3][3];
+            if (cw <= 1e-4f) { ok = 0; break; }
+            p[k][0] = (cx / cw * 0.5f + 0.5f) * gx.vp[2] * sx;
+            p[k][1] = (cy / cw * 0.5f + 0.5f) * gx.vp[3] * sy;
+        }
+        if (!ok) continue;
+        n = fxs_clip(p, n, 0, 0.0f, 0);
+        if (n) n = fxs_clip(p, n, 0, 960.0f, 1);
+        if (n) n = fxs_clip(p, n, 1, 0.0f, 0);
+        if (n) n = fxs_clip(p, n, 1, 544.0f, 1);
+        for (k = 0; k < n; k++) area += p[k][0] * p[(k + 1) % n][1] - p[(k + 1) % n][0] * p[k][1];
+        g_fxs[e].px += (double)(area < 0 ? -area : area) * 0.5;
+    }
+    if (g_frame - g_fxs_frame0 >= 300) {
+        double fr = (double)(g_frame - g_fxs_frame0);
+        for (k = 0; k < FXS_N; k++) {
+            if (!g_fxs[k].calls) continue;
+            port_log("fxstat: tex %08x %dx%d uv %.3f,%.3f-%.3f,%.3f: %.1f calls %.1f quads %.0f px per frame, a %u..%u",
+                     (unsigned)(uintptr_t)g_fxs[k].img, g_fxs[k].w, g_fxs[k].h, g_fxs[k].u0, g_fxs[k].v0, g_fxs[k].u1, g_fxs[k].v1,
+                     g_fxs[k].calls / fr, g_fxs[k].quads / fr, g_fxs[k].px / fr, g_fxs[k].amin, g_fxs[k].amax);
+        }
+        memset(g_fxs, 0, sizeof(g_fxs));
+        g_fxs_frame0 = g_frame;
+    }
+}
+
+/* ---- CWOC_FXTRIM=1 (default off: no gain; 2: count only): big particle quads drawn
+ * with a tile clip around the part of their texture rect that has texels of
+ * alpha > 0. castle draws its candle glows as ~30 additive quads of ~150k
+ * pixels each, 60 % of them over texels of alpha 0: blend (srca, 1) adds 0
+ * there, so the GPU shaded ~2.5M pixels a frame for nothing. The vertices
+ * and triangles are unchanged (same interpolation), only pixels that add 0
+ * are not drawn: the same image. Only where the quad magnifies the texture
+ * (mip level 0), the blend adds nothing for alpha 0 and no alpha test / z
+ * write runs. The clip is the hardware region clip (vglRegionClip, our
+ * vitaGL patch; whole tiles): glScissor in vitaGL redraws its stencil mask
+ * over the whole screen at every change, and lost a column of pixels.
+ * Measured (2026-11-29): the same image, but castle's glow sprites sit in an
+ * atlas whose neighbours have alpha in the next texel row/column, so the
+ * bilinear footprint draws a faint line along most quad edges and one clip
+ * rectangle must reach them: 7 of 28 quads trimmed, castle +0.05 fps, hub_mv
+ * -0.3 (extra draws). Without the neighbour rule castle gained +0.9 fps but
+ * lost those lines (63 pixels off by 1). */
+static int g_fxtrim = -1;
+static unsigned g_fxtrim_q, g_fxtrim_draws; /* stats: quads trimmed, draws */
+#define FXT_MAXQ 64
+/* does the 4x4 block holding texel (x, y) have a texel of alpha > 0? */
+static inline int fxt_nz(const TexCacheEntry *e, int x, int y) {
+    int i = (y >> 2) * (e->w >> 2) + (x >> 2);
+    return (e->amask[i >> 3] >> (i & 7)) & 1;
+}
+/* texel index i of an axis of n texels after the GX wrap mode */
+static inline int fxt_wrap(int i, int mode, int n) {
+    if (i >= 0 && i < n) return i;
+    if (mode == 1) return ((i % n) + n) % n;           /* repeat */
+    if (mode == 2) return i < 0 ? -i - 1 : 2 * n - i - 1; /* mirror */
+    return i < 0 ? 0 : n - 1;                         /* clamp */
+}
+/* texel bbox [bx0, bx1) x [by0, by1) of the blocks with alpha > 0 inside the
+ * quad's texel rect [x0, x1) x [y0, y1). The bilinear footprint at the quad's
+ * edges also reads the texels just outside it (the next sprite of an atlas,
+ * or the other side with repeat): a neighbour column or row with alpha > 0
+ * keeps that side of the quad whole. 0: nothing to draw; -1: do not trim. */
+static int fxt_bbox(const TexCacheEntry *e, int ws, int wt, int x0, int x1, int y0, int y1, int *bx0, int *bx1, int *by0, int *by1) {
+    int x, y, lx = 1 << 30, hx = -1, ly = 1 << 30, hy = -1;
+    int xl = fxt_wrap(x0 - 1, ws, e->w), xr = fxt_wrap(x1, ws, e->w);
+    int yt = fxt_wrap(y0 - 1, wt, e->h), yb = fxt_wrap(y1, wt, e->h);
+    for (y = y0 & ~3; y < y1; y += 4)
+        for (x = x0 & ~3; x < x1; x += 4)
+            if (fxt_nz(e, x, y)) {
+                if (x < lx) lx = x;
+                if (x > hx) hx = x;
+                if (y < ly) ly = y;
+                if (y > hy) hy = y;
+            }
+    if (hx < 0) { /* nothing inside: only the footprint at the edges could add */
+        lx = ly = 1 << 30;
+    } else {
+        lx = lx < x0 ? x0 : lx;
+        ly = ly < y0 ? y0 : ly;
+        hx = hx + 4 > x1 ? x1 : hx + 4;
+        hy = hy + 4 > y1 ? y1 : hy + 4;
+    }
+    /* neighbour columns (rows y0-1 .. y1 after wrap) and rows */
+    for (y = y0 - 1; y <= y1; y++) {
+        int yy = fxt_wrap(y, wt, e->h);
+        if (fxt_nz(e, xl, yy)) lx = x0 - 1;
+        if (fxt_nz(e, xr, yy)) hx = x1 + 1;
+    }
+    for (x = x0 - 1; x <= x1; x++) {
+        int xx = fxt_wrap(x, ws, e->w);
+        if (fxt_nz(e, xx, yt)) ly = y0 - 1;
+        if (fxt_nz(e, xx, yb)) hy = y1 + 1;
+    }
+    if (hx < 0 && lx == (1 << 30) && hy < 0 && ly == (1 << 30)) return 0;
+    if (hx < 0 || lx == (1 << 30) || hy < 0 || ly == (1 << 30)) return -1; /* only an edge line: keep it simple */
+    *bx0 = lx; *bx1 = hx; *by0 = ly; *by1 = hy;
+    return 1;
+}
+/* GC screen position of model-space point p (posmtx, proj, viewport); 0 behind the eye */
+static int fxt_proj(const float *p, float *sx, float *sy) {
+    const float (*m)[4] = gx.posmtx[gx.cur_posmtx];
+    const float (*P)[4] = gx.proj;
+    float vx = m[0][0] * p[0] + m[0][1] * p[1] + m[0][2] * p[2] + m[0][3];
+    float vy = m[1][0] * p[0] + m[1][1] * p[1] + m[1][2] * p[2] + m[1][3];
+    float vz = m[2][0] * p[0] + m[2][1] * p[1] + m[2][2] * p[2] + m[2][3];
+    float cx = P[0][0] * vx + P[0][1] * vy + P[0][2] * vz + P[0][3];
+    float cy = P[1][0] * vx + P[1][1] * vy + P[1][2] * vz + P[1][3];
+    float cw = P[3][0] * vx + P[3][1] * vy + P[3][2] * vz + P[3][3];
+    if (!(cw > 1e-3f)) return 0;
+    *sx = gx.vp[0] + (cx / cw * 0.5f + 0.5f) * gx.vp[2];
+    *sy = gx.vp[1] + (0.5f - cy / cw * 0.5f) * gx.vp[3];
+    return *sx > -1e5f && *sx < 1e5f && *sy > -1e5f && *sy < 1e5f;
+}
+/* scissor (GC pixels x, y, w, h) for quad v[0..3] laid out as port_gx_quads
+ * writes them: v0 (u1,v1), v1 (u1,v2), v2 (u2,v2), v3 = v2 - v1 + v0.
+ * 1: sc is smaller than the quad; 0: draw it as it is. */
+static int fxt_quad(const TexCacheEntry *e, const PortTexObj *tex, const GLVertex *v, const int *base_sc, int *sc) {
+    float ua = v[1].tex[0], ub = v[2].tex[0], va = v[1].tex[1], vb = v[0].tex[1];
+    float W = (float)e->w, H = (float)e->h, s[4][2], du, dv, lu, lv, mnx, mny, mxx, mxy;
+    float tu0, tu1, tv0, tv1;
+    int x0, x1, y0, y1, bx0, bx1, by0, by1, k, full_u, full_v;
+    if (v[0].tex[0] != ua || v[3].tex[0] != ub || v[2].tex[1] != va || v[3].tex[1] != vb || ua == ub || va == vb) return 0;
+    for (k = 0; k < 4; k++)
+        if (!fxt_proj(v[k].pos, &s[k][0], &s[k][1])) return 0;
+    /* mip level 0 for sure: at least 2 pixels per texel along both edges */
+    du = sqrtf((s[2][0] - s[1][0]) * (s[2][0] - s[1][0]) + (s[2][1] - s[1][1]) * (s[2][1] - s[1][1]));
+    dv = sqrtf((s[0][0] - s[1][0]) * (s[0][0] - s[1][0]) + (s[0][1] - s[1][1]) * (s[0][1] - s[1][1]));
+    lu = fabsf(ub - ua) * W;
+    lv = fabsf(vb - va) * H;
+    if (du < 64.0f || dv < 64.0f || du < 2.0f * lu || dv < 2.0f * lv) return 0;
+    /* texel rect of the quad, and the blocks with alpha > 0 inside it */
+    x0 = (int)floorf(fminf(ua, ub) * W); x1 = (int)ceilf(fmaxf(ua, ub) * W);
+    y0 = (int)floorf(fminf(va, vb) * H); y1 = (int)ceilf(fmaxf(va, vb) * H);
+    if (x0 < 0 || y0 < 0 || x1 > e->w || y1 > e->h) return 0;
+    k = fxt_bbox(e, tex->wrap_s, tex->wrap_t, x0, x1, y0, y1, &bx0, &bx1, &by0, &by1);
+    if (k < 0) return 0;
+    if (k == 0) { sc[0] = sc[1] = sc[2] = sc[3] = 0; return 1; } /* adds nothing anywhere */
+    /* one texel more for the bilinear footprint; a side whose neighbour adds: whole */
+    bx0--; bx1++; by0--; by1++;
+    full_u = bx0 < x0 && bx1 > x1;
+    full_v = by0 < y0 && by1 > y1;
+    if (full_u && full_v) return 0;
+    tu0 = full_u ? fminf(ua, ub) : fmaxf(fminf(ua, ub), bx0 / W);
+    tu1 = full_u ? fmaxf(ua, ub) : fminf(fmaxf(ua, ub), bx1 / W);
+    tv0 = full_v ? fminf(va, vb) : fmaxf(fminf(va, vb), by0 / H);
+    tv1 = full_v ? fmaxf(va, vb) : fminf(fmaxf(va, vb), by1 / H);
+    /* corners of the texel rect on the quad's plane (affine in u, v), projected */
+    mnx = mny = 1e30f; mxx = mxy = -1e30f;
+    for (k = 0; k < 4; k++) {
+        float uu = (k & 1) ? tu1 : tu0, vv = (k & 2) ? tv1 : tv0;
+        float a = (uu - ua) / (ub - ua), b = (vv - va) / (vb - va), p[3], x, y;
+        int j;
+        for (j = 0; j < 3; j++) p[j] = v[1].pos[j] + a * (v[2].pos[j] - v[1].pos[j]) + b * (v[0].pos[j] - v[1].pos[j]);
+        if (!fxt_proj(p, &x, &y)) return 0;
+        mnx = fminf(mnx, x); mxx = fmaxf(mxx, x); mny = fminf(mny, y); mxy = fmaxf(mxy, y);
+    }
+    /* 3 GC pixels of margin for the integer mapping to the render target */
+    x0 = (int)floorf(mnx) - 3; x1 = (int)ceilf(mxx) + 3;
+    y0 = (int)floorf(mny) - 3; y1 = (int)ceilf(mxy) + 3;
+    if (x0 < base_sc[0]) x0 = base_sc[0];
+    if (y0 < base_sc[1]) y0 = base_sc[1];
+    if (x1 > base_sc[0] + base_sc[2]) x1 = base_sc[0] + base_sc[2];
+    if (y1 > base_sc[1] + base_sc[3]) y1 = base_sc[1] + base_sc[3];
+    if (x1 <= x0 || y1 <= y0) { sc[0] = sc[1] = sc[2] = sc[3] = 0; return 1; }
+    /* worth a draw of its own only if the clip drops a quarter of the quad's
+     * box and ~3 tiles (rotated smoke in hub: a few texels, nothing) */
+    {
+        float qx0 = fmaxf(fminf(fminf(s[0][0], s[1][0]), fminf(s[2][0], s[3][0])), (float)base_sc[0]);
+        float qx1 = fminf(fmaxf(fmaxf(s[0][0], s[1][0]), fmaxf(s[2][0], s[3][0])), (float)(base_sc[0] + base_sc[2]));
+        float qy0 = fmaxf(fminf(fminf(s[0][1], s[1][1]), fminf(s[2][1], s[3][1])), (float)base_sc[1]);
+        float qy1 = fminf(fmaxf(fmaxf(s[0][1], s[1][1]), fmaxf(s[2][1], s[3][1])), (float)(base_sc[1] + base_sc[3]));
+        float aq = (qx1 > qx0 && qy1 > qy0) ? (qx1 - qx0) * (qy1 - qy0) : 0.0f;
+        float ac = (float)(x1 - x0) * (float)(y1 - y0);
+        if (ac > 0.75f * aq || aq - ac < 2048.0f) return 0;
+    }
+    sc[0] = x0; sc[1] = y0; sc[2] = x1 - x0; sc[3] = y1 - y0;
+    return 1;
+}
+static void fxt_log(void) {
+    static u32 f0;
+    if (g_fxtrim > 0 && g_frame - f0 >= 600) {
+        if (f0) port_log("fxtrim: %.1f quads trimmed, %.1f draws a frame%s", g_fxtrim_q / (double)(g_frame - f0),
+                         g_fxtrim_draws / (double)(g_frame - f0), g_fxtrim == 2 ? " (count only)" : "");
+        g_fxtrim_q = g_fxtrim_draws = 0;
+        f0 = g_frame;
+    }
+}
+/* 1: the quads went out as their own draws (pending batch emitted first) */
+static int fxt_try(GLVertex *dst, int nq) {
+    static int sc[FXT_MAXQ][4];
+    static signed char use[FXT_MAXQ];
+    const TexCacheEntry *e;
+    BatchState st;
+    int slot, q, any = 0, base = g_bn, ni0 = g_bni;
+    u16 *ix;
+    if (g_fxtrim < 0) {
+        const char *ev = getenv("CWOC_FXTRIM");
+        g_fxtrim = ev && ev[0] != '0' ? (ev[0] == '2' ? 2 : 1) : 0;
+    }
+    fxt_log();
+    if (!g_fxtrim || nq > FXT_MAXQ || !g_batch_on || g_ncmd + nq + 2 + RQ_MARGIN > RQ_CMDS) return 0;
+    /* blend (srca, 1), no alpha test that could act, no z or alpha write
+     * that a fragment of alpha 0 would still do, one texture stage */
+    if (g_bstate.blend_type != 1 || g_bstate.blend_src != 4 || g_bstate.blend_dst != 1 || g_bstate.z_update ||
+        g_bstate.num_tev != 1 || !g_bstate.texvalid[0])
+        return 0;
+    slot = get_texture(&g_bstate.tex[0]);
+    if (slot < 0 || !g_texcache[slot].amask) return 0;
+    e = &g_texcache[slot];
+    for (q = 0; q < nq; q++) {
+        use[q] = (signed char)fxt_quad(e, &g_bstate.tex[0], dst + q * 4, g_bstate.scissor, sc[q]);
+        any |= use[q];
+    }
+    if (!any) return 0;
+    for (q = 0; q < nq; q++) g_fxtrim_q += (unsigned)use[q];
+    if (g_fxtrim == 2) return 0; /* count only, draw as before */
+    /* model space was read above: transform now, before any draw needs them */
+    if (g_rtxf && dst >= g_rf[g_pf].v && dst < g_rf[g_pf].v + RQ_VERTS)
+        seg_add((int)(dst - g_rf[g_pf].v), nq * 4);
+    else
+        xform_verts(dst, nq * 4);
+    /* the batch so far goes out first: the quads start a batch of their own */
+    if (base > 0) {
+        g_bn = base;
+        g_bni = ni0;
+        batch_emit();
+    }
+    ix = g_bidx;
+    for (q = 0; q < nq; q++) {
+        int v0 = q * 4;
+        *ix++ = (u16)v0; *ix++ = (u16)(v0 + 1); *ix++ = (u16)(v0 + 2);
+        *ix++ = (u16)v0; *ix++ = (u16)(v0 + 2); *ix++ = (u16)(v0 + 3);
+    }
+    st = g_bstate;
+    for (q = 0; q < nq;) {
+        int r = q + 1;
+        const int *c = use[q] ? sc[q] : g_bstate.scissor;
+        while (r < nq && !memcmp(use[r] ? sc[r] : g_bstate.scissor, c, sizeof(sc[0]))) r++;
+        if (c[2] > 0 && c[3] > 0) {
+            memcpy(st.clip, c, sizeof(st.clip));
+            record_draw(g_bshader, &st, GL_TRIANGLES, g_voff, nq * 4, g_ioff + q * 6, (r - q) * 6);
+            g_fxtrim_draws++;
+        }
+        q = r;
+    }
+    g_voff += nq * 4;
+    g_ioff += nq * 6;
+    g_bn = g_bni = 0;
+    g_bverts = g_rf[g_pf].v + g_voff;
+    g_bidx = g_rf[g_pf].ix + g_ioff;
+    g_batch_epoch++;
+    return 1;
+}
+
 static void quads_end_impl(int nq) {
     int base = g_bn, n = nq * 4, q;
     GLVertex *dst = g_bverts + base;
     u16 *ix = g_bidx + g_bni;
     if (nq <= 0) return;
+    if (g_fxstat < 0) g_fxstat = getenv("CWOC_FXSTAT") != NULL;
+    if (g_fxstat) fxstat_quads(dst, nq);
+    if (fxt_try(dst, nq)) {
+        port_gx_stats_draw(n);
+        g_q_last.bverts = NULL;
+        return;
+    }
     if (g_rtxf && dst >= g_rf[g_pf].v && dst < g_rf[g_pf].v + RQ_VERTS)
         seg_add((int)(dst - g_rf[g_pf].v), n); /* the render thread transforms them */
     else
@@ -5548,6 +5924,7 @@ static void exec_copy(const RCmd *c) {
     int w = c->u.copy.w, h = c->u.copy.h, rw = c->u.copy.rw, rh = c->u.copy.rh, x, y, bx, by;
     int rx = c->u.copy.rx, ry = c->u.copy.ry;
     u8 *pix, *out = c->u.copy.dest;
+    gl_clip_off();
     if (g_rt_lowres) r3_map(&rx, &ry, &rw, &rh); /* the 3D target holds the picture (CWOC_RES3D) */
     if (rw <= 0 || rh <= 0) return;
     pix = malloc((size_t)rw * rh * 4);
