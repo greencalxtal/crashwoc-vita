@@ -18,8 +18,9 @@ Usage: scripts/pc_run.py OUT [--bin build-pc/crashwoc] [--data DIR]
        [--env KEY=VALUE ...] [--variant NAME:KEY=VALUE,KEY=VALUE ...] [--jobs N]
 
 Writes OUT/<variant>/<scene>.log (and <scene>_<frame>.ppm); with two or more
-variants, compares each one with the first and exits 1 if any differs. The
-first variant is the reference; give it no env (`--variant base:`).
+variants, compares each one with the first and exits 1 if any differs (2 if
+a run failed: those scenes are not compared). The first variant is the
+reference; give it no env (`--variant base:`).
 """
 import argparse
 import concurrent.futures
@@ -60,6 +61,8 @@ def run_one(binary, data, outdir, scene, frames, extra, shot, timeout):
             "SDL_AUDIODRIVER": env.get("SDL_AUDIODRIVER", "dummy"),
             "CWOC_DATA": str(data), "CWOC_SAVE": str(tmp / "save"), "CWOC_LOG": str(log),
             "CWOC_WINSIZE": env.get("CWOC_WINSIZE", "960x544"),
+            # native 3D resolution: the dynamic one follows the PC's timing
+            "CWOC_RES3D": env.get("CWOC_RES3D", "0"),
         })
         if shot:
             env.update({"CWOC_SHOT_DIR": str(tmp / "shots"), "CWOC_SHOT_EVERY": str(shot),
@@ -114,7 +117,7 @@ def main():
     jobs = [(scene, name, env) for scene in scenes for name, env in variants]
     print("%d runs (%d scenes x %d variants), %d at a time" % (len(jobs), len(scenes), len(variants), a.jobs),
           flush=True)
-    failed = False
+    failed = set()
     with concurrent.futures.ThreadPoolExecutor(a.jobs) as ex:
         frames = max(a.frames, a.shot + 1)  # the game exits after frame frames-1
         futs = [ex.submit(run_one, binary, data, out / name, scene, frames, env, a.shot, a.timeout)
@@ -123,14 +126,15 @@ def main():
             scene, name, ok, rc, secs, tail = f.result()
             print("%-10s %-12s %s (%.0f s)" % (name, scene, "ok" if ok else "FAILED rc=%s" % rc, secs), flush=True)
             if not ok:
-                failed = True
+                failed.add(scene)
                 sys.stdout.write(tail + "\n")
+    # scenes where a run failed are reported and left out of the comparison
+    rc = 2 if failed else 0
     if failed:
-        return 2
-    rc = 0
+        print("failed (not compared): %s" % ", ".join(sorted(failed)), flush=True)
     ref = variants[0][0]
     for name, _ in variants[1:]:
-        for scene in scenes:
+        for scene in [s for s in scenes if s not in failed]:
             print("== %s vs %s: %s" % (name, ref, scene), flush=True)
             if a.hash:
                 r = subprocess.run([sys.executable, str(HERE / "drawhash_cmp.py"), str(out / ref / (scene + ".log")),

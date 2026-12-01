@@ -2326,6 +2326,24 @@ static void apply_state(const BatchState *b) {
         glDepthRange(b->vp[4], b->vp[5]);
         g_gl.dr[0] = b->vp[4]; g_gl.dr[1] = b->vp[5];
     }
+#ifndef PORT_VITA
+    if (b->clip[2] > 0) {
+        /* tile clip (fx_trim) on the PC: the rectangle the Vita's region clip
+         * covers at least (that one rounds out to whole tiles), as an exact
+         * scissor, so the PC shows whether the clip can change the image */
+        int cw = (int)(b->clip[2] * sx), ch = (int)(b->clip[3] * sy), x1 = scx + sw, y1 = scy + sh;
+        int cx = g_off_x + (int)(b->clip[0] * sx);
+        int cy = g_win_h - (g_off_y + (int)(b->clip[1] * sy)) - ch;
+        if (g_rt_lowres) r3_map(&cx, &cy, &cw, &ch);
+        cx -= 2; cy -= 2; cw += 4; ch += 4; /* + the integer truncations, as on the Vita */
+        if (cx > scx) scx = cx;
+        if (cy > scy) scy = cy;
+        if (cx + cw < x1) x1 = cx + cw;
+        if (cy + ch < y1) y1 = cy + ch;
+        sw = x1 > scx ? x1 - scx : 0;
+        sh = y1 > scy ? y1 - scy : 0;
+    }
+#endif
     if (!v) glEnable(GL_SCISSOR_TEST);
     if (!v || g_gl.sc[0] != scx || g_gl.sc[1] != scy || g_gl.sc[2] != sw || g_gl.sc[3] != sh) {
         glScissor(scx, scy, sw, sh);
