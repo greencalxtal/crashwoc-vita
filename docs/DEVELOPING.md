@@ -135,7 +135,8 @@ of the Vita, whose CPU and GPU are very different. `CWOC_PCPROF=20000` with
 ## What only the Vita can check
 
 - **Speed.** Anything about frames per second.
-- **Shaders in half precision.** The Vita's shaders run at `mediump`; the PC
+- **Shaders in half precision.** The Vita's fragment shaders run in half
+  precision (`CWOC_HALF=1`, the default; `CWOC_HALF=0` turns it off); the PC
   computes at full precision, so the PC picture cannot show their rounding.
 - **The GPU path of the Vita:** vitaGL and its patches (`patches/`), GXM
   scenes, the render thread and everything under `#ifdef PORT_VITA`.

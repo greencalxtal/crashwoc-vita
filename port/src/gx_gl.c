@@ -683,17 +683,18 @@ static const char *VS_SRC =
  * colour clamped), so a clamp is dropped when the stage provably stays in
  * [0, 1]: same pixels, fewer fragment instructions. */
 static int g_tevfold = -1;
-/* CWOC_HALF (Vita; default off): fragment shaders compiled in half precision
+/* CWOC_HALF (Vita; default 1, =0 off): fragment shaders compiled in half precision
  * (vitaGL's fast precision), vertex shaders at full precision (geometry far
  * from the origin moved by up to a pixel when everything was half, castle
- * +6.3 fps with CWOC_SHOPT=3p). =2: and the texture coordinate varying kept
+ * +6.3 fps with CWOC_SHOPT=3p; default since 2026-12-01: castle 50.3 ->
+ * 57.5, earth_mv 58.7 -> 59.8). =2: and the texture coordinate varying kept
  * highp (repeated ground textures have large coordinates). The sources get a
  * marker, so their caches never mix with the full-precision ones. */
 static int g_half = -1;
 static int half_mode(void) {
     if (g_half < 0) {
         const char *e = getenv("CWOC_HALF");
-        g_half = e && (e[0] == '1' || e[0] == '2') ? e[0] - '0' : 0;
+        g_half = !e ? 1 : (e[0] == '1' || e[0] == '2') ? e[0] - '0' : 0;
 #ifndef PORT_VITA
         g_half = 0;
 #endif
