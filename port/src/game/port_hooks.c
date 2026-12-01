@@ -57,6 +57,13 @@ void *port_hook_LoadBuggyData(void *data, int indx) {
  * entries below move up half a line, the block stays centred) and the
  * cursor skips it. */
 #define PORT_MENU_OPTIONS 6
+/* The main menu (menu 0: new game, load game, Crash Blast, [language]):
+ * Crash Blast is a GBA game sent over the link cable, which the Vita does not
+ * have (NewMenu ignores the entry, decomp game.c), so it is hidden like the
+ * rumble entry: not drawn (the block stays centred) and skipped by the
+ * cursor. */
+#define PORT_MENU_MAIN 0
+#define PORT_MAIN_CRASH_BLAST 2
 #define PORT_SFX_YES 0x36
 extern char *tDONE[6];
 extern char *tON[6];
@@ -119,6 +126,12 @@ void port_hook_DrawMenuEntry(struct cursor_s *cursor, char *txt, float *x, float
 
 static void menu_entry(struct cursor_s *cursor, char *txt, float *x, float *y, s32 *i) {
     port_hud_text(txt);
+    if (cursor->menu == PORT_MENU_MAIN && *i == PORT_MAIN_CRASH_BLAST) {
+        *y += MENUDY * 0.5f;
+        *i += 1;
+        dme_sx = 1.0f;
+        return;
+    }
     if (cursor->menu == PORT_MENU_OPTIONS && *i == 0 && !port_vibration_supported()) {
         *y += MENUDY * 0.5f; /* as DrawMenuEntry would end, minus the line */
         *i += 1;
@@ -158,6 +171,16 @@ void port_hook_ProcMenu(struct cursor_s *cursor, struct nupad_s *pad) {
     db = held & ~held_prev;
     held_prev = held;
     ProcMenu(cursor, pad);
+    /* the hidden Crash Blast entry: down from LOAD GAME goes on to the next
+     * entry shown (LANGUAGE, or NEW GAME when there is none), anything else
+     * that lands on it (up from LANGUAGE, the wrap up from NEW GAME without
+     * LANGUAGE) to LOAD GAME */
+    if (cursor->menu == PORT_MENU_MAIN && cursor->y == PORT_MAIN_CRASH_BLAST) {
+        if (menu0 == PORT_MENU_MAIN && y0 == PORT_MAIN_CRASH_BLAST - 1)
+            cursor->y = cursor->y_max > PORT_MAIN_CRASH_BLAST ? PORT_MAIN_CRASH_BLAST + 1 : 0;
+        else
+            cursor->y = PORT_MAIN_CRASH_BLAST - 1;
+    }
     /* the hidden rumble entry (handheld): never the cursor's; up from the
      * first entry shown wraps to DONE like ProcMenu's own wrap */
     if (cursor->menu == PORT_MENU_OPTIONS && cursor->y == 0 && !port_vibration_supported())
