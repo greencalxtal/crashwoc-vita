@@ -3127,6 +3127,8 @@ static void record_draw_static(u32 first, u32 n, int page, int vmin) {
 }
 
 /* record the pending batch; keeps its state/shader so it can continue */
+static int g_nofog_n;          /* CWOC_FXFOG: vertices of the batch proven before the fog */
+static ShaderEntry *g_bnofog;  /* and its shader without fog */
 static void batch_emit(void) {
     if (g_bni > 0 && g_bshader) {
         if (TRACING()) {
@@ -3156,11 +3158,13 @@ static void batch_emit(void) {
                          v0->tex[0], v0->tex[1]);
             }
         }
-        record_draw(g_bshader, &g_bstate, GL_TRIANGLES, g_voff, g_bn, g_ioff, g_bni);
+        record_draw(g_bnofog && g_nofog_n == g_bn ? g_bnofog : g_bshader, &g_bstate, GL_TRIANGLES, g_voff, g_bn, g_ioff, g_bni);
         g_voff += g_bn;
         g_ioff += g_bni;
     }
     g_bn = g_bni = 0;
+    g_nofog_n = 0;
+    g_bnofog = NULL;
 #ifdef PORT_GPUPROF
     g_gpuprof_fx = 0;
 #endif
@@ -5200,6 +5204,60 @@ static int fxh_big(const GLVertex *dst, int nq) {
     return fxh_area(dst, nq) >= 64.0f * 64.0f;
 }
 
+/* ---- CWOC_FXFOG (default off; 9 = measurement only, every quad batch
+ * without fog): a quad batch (castle's candle flames, halos and glows: one
+ * draw of ~190 additive quads, the dearest of the frame) whose vertices all
+ * lie before the fog's start gets the same shader without fog. The vertex
+ * shader would give each vertex v_fog = clamp((-z - start) / range, 0, 1) = 0
+ * exactly, so every pixel's mix(colour, fog colour, 0) is its colour: the
+ * same pixels, a few fragment instructions fewer. The CPU checks z with a
+ * margin (its rounding against the GPU's). g_nofog_n counts the batch's
+ * vertices proven so; the batch takes g_bnofog only if they are all of it.
+ * Measured (2026-12-01, half precision): castle +0.45 and +0.52 fps (2 and 3
+ * passes), hub_mv and earth_mv the same; the Vita's picture identical (castle,
+ * earth_mv, frame 2400) as the PC's (10 scenes). */
+static int g_fxfog = -1;
+static unsigned g_fxfog_q, g_fxfog_all;
+static int fxfog_clear(const GLVertex *v, int n) {
+    const float (*m)[4] = gx.posmtx[gx.cur_posmtx];
+    float range = gx.fog_end - gx.fog_start, inv = range != 0.0f ? 1.0f / range : 0.0f;
+    int k;
+    if (inv == 0.0f) return 1; /* the shader's v_fog is 0 */
+    if (g_fxfog == 9) return 1;
+    for (k = 0; k < n; k++) {
+        float vz = m[2][0] * v[k].pos[0] + m[2][1] * v[k].pos[1] + m[2][2] * v[k].pos[2] + m[2][3];
+        float f = (-vz - gx.fog_start) * inv;
+        if (!(f < -1e-3f)) return 0;
+    }
+    return 1;
+}
+static void fxfog_quads(const GLVertex *dst, int base, int n) {
+    if (g_fxfog < 0) {
+        const char *ev = getenv("CWOC_FXFOG");
+        g_fxfog = ev ? atoi(ev) : 0;
+    }
+    if (!g_fxfog || !gx.fog_type) return;
+    {
+        static u32 f0;
+        if (g_frame - f0 >= 600) {
+            if (f0) port_log("fxfog: %.1f of %.1f fogged quads a frame without fog", g_fxfog_q / (double)(g_frame - f0),
+                             g_fxfog_all / (double)(g_frame - f0));
+            g_fxfog_q = g_fxfog_all = 0;
+            f0 = g_frame;
+        }
+    }
+    g_fxfog_all += (unsigned)(n / 4);
+    if (g_nofog_n != base || !fxfog_clear(dst, n)) return;
+    if (!g_bnofog) {
+        int ft = gx.fog_type;
+        gx.fog_type = 0;
+        g_bnofog = get_shader();
+        gx.fog_type = ft;
+    }
+    g_nofog_n += n;
+    g_fxfog_q += (unsigned)(n / 4);
+}
+
 static void quads_end_impl(int nq) {
     int base = g_bn, n = nq * 4, q;
     GLVertex *dst = g_bverts + base;
@@ -5248,6 +5306,7 @@ static void quads_end_impl(int nq) {
         g_q_last.bverts = NULL;
         return;
     }
+    fxfog_quads(dst, base, n);
     if (g_rtxf && dst >= g_rf[g_pf].v && dst < g_rf[g_pf].v + RQ_VERTS)
         seg_add((int)(dst - g_rf[g_pf].v), n); /* the render thread transforms them */
     else
