@@ -120,6 +120,10 @@ downloaded from the port's fork of it (the `vita-port` branch of
 greencalxtal/crashwoc-decomp-gc, pinned in `patches/DECOMP_COMMIT`), and the
 build needs your own `main.dol`.
 
+To work on the port, also without a Vita (a PC build that checks a change
+keeps the game and the picture the same, and how to measure on a Vita): see
+[docs/DEVELOPING.md](docs/DEVELOPING.md).
+
 ## How it works
 
 The decompiled C runs natively on the Vita's ARM CPU; functions that are not

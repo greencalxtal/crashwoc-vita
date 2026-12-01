@@ -24,7 +24,8 @@ Linux or WSL is recommended.
   `scripts/shader_seed.py`: the game's GPU programs, compiled ahead of time)
   it is packed into the VPK, and a first start compiles nothing it has.
 - PC (optional, for development): 32-bit `gcc-multilib`, SDL2 and OpenGL
-  development packages (i386).
+  development packages (i386), or [zig](https://ziglang.org) and the SDL2
+  sources ([DEVELOPING.md](DEVELOPING.md)).
 
 ## Steps
 
@@ -47,12 +48,11 @@ export VITASDK=/usr/local/vitasdk
 then configures `port/` with CMake. LiveArea art: set
 `CWOC_LIVEAREA_DIR=<folder>` (see `port/README.md`).
 
-PC build (development):
+PC build (development: checking that a change keeps the game the same,
+without a Vita; see [DEVELOPING.md](DEVELOPING.md)):
 
 ```sh
-cmake -S port -B build-pc -G Ninja \
-  -DCWOC_DOL=decomp/orig/GCBE7D/sys/main.dol -DCWOC_ASM_DIR=decomp/build/GCBE7D/asm
-ninja -C build-pc
+./scripts/build_pc.sh              # -> build-pc/crashwoc
 CWOC_DATA=/path/to/crashwoc/files ./build-pc/crashwoc
 ```
 

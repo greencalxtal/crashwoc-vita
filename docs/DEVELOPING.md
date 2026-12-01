@@ -1,0 +1,153 @@
+# Developing the port (with or without a PS Vita)
+
+Most work on the port now is performance: the goal is 60 fps on a stock Vita
+(444 MHz, no overclock) in every level ([ROADMAP.md](../ROADMAP.md)). This
+page explains how to try an idea on a PC, how to prove that it does not
+change the game, and how to measure it on a Vita.
+
+## The rule
+
+A change is accepted only if the game behaves **exactly** the same and every
+frame looks the same: the same draws, Crash in the same place, the same random
+numbers. Faster but slightly different is not accepted, because small
+differences in game state grow (a crate that breaks a frame later, a
+checkpoint that does not save).
+
+This matters most for the decompiled C. Functions that are not "matching" in
+the decompilation can compute something slightly different from the original
+code (for example `UpdateCrates`: broken checkpoint crates). Do not switch
+the port to such C without checking it as described below.
+
+## Every idea behind a switch
+
+Each idea is a `CWOC_*` environment variable whose default keeps the current
+behaviour. On the PC the variables come from the environment; on the Vita
+from `ux0:data/crashwoc/env.txt` (one `KEY=VALUE` per line). So one build
+compares all ideas, on the PC and on the Vita.
+
+When an idea is a shortcut for something the game already computes (a cache,
+a list kept up to date instead of a search), give it a mode `=2` that does
+both and logs how often the results differ. That count must be 0.
+
+## The PC build
+
+The PC build (32-bit x86 Linux, desktop OpenGL) runs the same game code, the
+same GX emulation and the same translated PowerPC code as the Vita. It does
+not tell you how fast the Vita will be; it tells you whether a change keeps
+the game and the picture the same, in seconds instead of minutes.
+
+```sh
+scripts/build_pc.sh        # -> build-pc/crashwoc
+```
+
+Like `build_vita.sh` it needs `decomp/`, your own `main.dol`, Python 3 with
+`pyelftools`, CMake and Ninja ([BUILDING.md](BUILDING.md)). For the compiler
+and SDL2 it picks one of two ways:
+
+- **gcc**: a 32-bit GCC and the i386 SDL2 and OpenGL development packages
+  (Debian/Ubuntu: `gcc-multilib`, `libsdl2-dev:i386`, `mesa-common-dev`).
+- **zig**, when those are missing: set `ZIG` to a [zig](https://ziglang.org)
+  binary and `SDL2_SRC` to an SDL2 2.x source folder or archive (from
+  libsdl.org). The script builds SDL2 into `build-pc-deps/` with only its
+  headless video driver and no sound output, so no X11, Wayland or audio
+  development packages are needed; only the i386 OpenGL/EGL runtime
+  (`libgl1:i386`, `libegl1:i386`). clang then compiles the game:
+  `gen_dol_data.py --probe` recovers the types of the game's data that clang
+  leaves out of its debug information, so the data tables come out the same
+  as with GCC.
+
+`CWOC_PC_CC=gcc|zig` forces one way. To play it (keyboard: arrows = stick):
+`CWOC_DATA=<your files/ folder> build-pc/crashwoc` (the zig build has no
+window: add `SDL_VIDEODRIVER=offscreen` and use screenshots).
+
+A crash on the PC prints the faulting address and the call stack; turn the
+addresses into functions with `addr2line -f -e build-pc/crashwoc <address>`.
+
+## Checking that a change keeps the game the same
+
+`scripts/pc_run.py` plays the benchmark scenes (the ones `bench_vita.py` uses
+on the Vita: castle, jungle_mv, hub_mv, earth_mv, ...) with recorded input
+and a fixed clock (`CWOC_FIXEDTIME=1`: every frame is 1/60 s), without a
+window, once per variant:
+
+```sh
+scripts/pc_run.py OUT --hash --shot 2400 --only castle,jungle_mv,hub_mv,earth_mv \
+    --variant base: --variant idea:CWOC_MYIDEA=1
+```
+
+- `--hash` turns on `CWOC_DRAWHASH=2`: per frame the log gets a hash of every
+  GX call the game made (arguments, matrices, vertex data; pointers by what
+  they point to), and every 30 frames Crash's position and the random seeds.
+  `scripts/drawhash_cmp.py OUT/base OUT/idea` compares them and names the
+  first frame and the GX calls that differ.
+- `--shot 2400` saves frame 2400 of every scene as a PPM;
+  `scripts/ppm_diff.py A B --out diff.ppm` counts the pixels that differ.
+
+`pc_run.py` compares every variant with the first one and exits with 1 if
+anything differs. Each scene takes a few seconds.
+
+Both checks have been tried on known cases: the same build run twice, or
+with a switch that must not change anything (`CWOC_SMWALK=0`), gives identical
+hashes and pictures; `UpdateCrates` in the decompilation's C instead of the
+translated original changes the draws from frame 457 and the random seed from
+frame 480 on the PC, as it does on the Vita. Crash's position and the random
+seeds of a PC run also matched those of a Vita run for all 2400 frames.
+
+Other useful options: `CWOC_DRAWHASH_CALLS=<frame>` (one line per GX call of
+that frame, to see what differs), `CWOC_WARP=<level>@<frame>` and
+`CWOC_INPUT=...` (scripted input); all are listed in
+[port/README.md](../port/README.md).
+
+### Work counts on the PC
+
+The PC log ends with counts per frame: GX blocks, GL draws and vertices, and
+the time of each part of the game frame (`tb`, `gt` lines). Fewer draws or
+less time on the PC hints that an idea saves work; it is never a measurement
+of the Vita, whose CPU and GPU are very different.
+
+## What only the Vita can check
+
+- **Speed.** Anything about frames per second.
+- **Shaders in half precision.** The Vita's shaders run at `mediump`; the PC
+  computes at full precision, so the PC picture cannot show their rounding.
+- **The GPU path of the Vita:** vitaGL and its patches (`patches/`), GXM
+  scenes, the render thread and everything under `#ifdef PORT_VITA`.
+
+For those, compare screenshots of the same frame on the Vita (with
+`CWOC_FIXEDTIME=1`, `CWOC_SHOT_DIR`, `CWOC_SHOT_EVERY`, `CWOC_SHOT_FROM` in
+`env.txt`) and `ppm_diff.py`.
+
+## Measuring on the Vita
+
+`scripts/bench_vita.py` drives a Vita over the network with
+[vita-agent-use](https://github.com/shoui520/vita-agent-use) (its `serve`
+running on the PC, `VAU_DIR` = its checkout): it installs a VPK, writes
+`env.txt` per run, starts the game, waits for it to exit and downloads its
+log.
+
+```sh
+scripts/bench_vita.py OUT --install build-vita/crashwoc.vpk --reps 1 \
+    --only castle,jungle_mv,hub_mv,earth_mv --variant base: --variant idea:CWOC_MYIDEA=1
+```
+
+- `--steady 5` (default): each run stops after five 5-second windows of
+  steady play after the last load; `_mv` scenes only count while Crash moves.
+- Variants run interleaved, scene by scene, and `OUT/compare.md` shows the
+  frames per second and the frame-time parts of each one against the first.
+- One repetition separates ideas that gain more than ~1 fps; repeat the close
+  ones (runs agree within ±0.3 fps).
+- The same `--hash` check works on the Vita:
+  `--steady 0 --frames 2400 --env CWOC_FIXEDTIME=1 --env CWOC_DRAWHASH=2`,
+  then `drawhash_cmp.py` (with the hash on the game runs at 13–20 fps).
+
+A new shader variant is compiled the first time it runs on a console: measure
+with the shader cache warm (run once before measuring).
+
+## Sending a change
+
+- One idea per commit; the message says what it should gain and why, how it
+  was verified (PC hash and pictures, and on the Vita if measured) and the
+  numbers when there are some.
+- A switch keeps its old default until it has been measured on a Vita.
+- Changes to the decompiled code go to the `vita-port` branch of the
+  decompilation fork, under `#ifdef PORT` ([BUILDING.md](BUILDING.md)).

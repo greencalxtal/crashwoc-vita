@@ -123,6 +123,10 @@ Ver [docs/BUILDING.md](docs/BUILDING.md). Resumen: el decompilado se descarga de
 la copia del port (la rama `vita-port` de greencalxtal/crashwoc-decomp-gc,
 fijada en `patches/DECOMP_COMMIT`) y el build necesita tu propio `main.dol`.
 
+Para trabajar en el port, también sin una Vita (una build de PC que comprueba
+que un cambio deja el juego y la imagen iguales, y cómo medir en una Vita):
+ver [docs/DEVELOPING.md](docs/DEVELOPING.md) (en inglés).
+
 ## Cómo funciona
 
 El C decompilado corre nativo en el CPU ARM de la Vita. Las funciones que aún
