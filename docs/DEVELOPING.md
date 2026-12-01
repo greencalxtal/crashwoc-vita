@@ -84,7 +84,13 @@ scripts/pc_run.py OUT --hash --shot 2400 --only castle,jungle_mv,hub_mv,earth_mv
   `scripts/ppm_diff.py A B --out diff.ppm` counts the pixels that differ.
 
 `pc_run.py` compares every variant with the first one and exits with 1 if
-anything differs. Each scene takes a few seconds.
+anything differs. Each scene takes a few seconds, so a change can be checked
+in every level: `--only lvl0_mv,lvl1_mv,...` (`lvlN` warps to level N; the
+four benchmark scenes alone missed a change that only shows in level 17).
+Run the reference twice (`--variant base: --variant base2:`) to see which
+scenes repeat exactly: on the PC, levels 9, 12, 30 and 31 draw slightly
+differently between two identical runs (the game state stays the same), and
+levels 38-40 and 42 and up do not run.
 
 Both checks have been tried on known cases: the same build run twice, or
 with a switch that must not change anything (`CWOC_SMWALK=0`), gives identical
@@ -98,12 +104,25 @@ that frame, to see what differs), `CWOC_WARP=<level>@<frame>` and
 `CWOC_INPUT=...` (scripted input); all are listed in
 [port/README.md](../port/README.md).
 
+### Translated code to C
+
+Part of the game still runs as translated PowerPC code (`port/recomp.txt`)
+because the decompilation's C for it does not match the original. When the
+C of a function keeps every scene identical, it can be offered behind a
+switch: rename its definition to `Name__native` under `#ifdef PORT` in the
+decompilation and mark it `Name !native=CWOC_X` in `recomp.txt`; with
+`CWOC_X=1` the translation calls the C instead. The build option
+`-DCWOC_RECOMP_LIST=<copy of the list>` tries a list without touching the
+tree.
+
 ### Work counts on the PC
 
 The PC log ends with counts per frame: GX blocks, GL draws and vertices, and
 the time of each part of the game frame (`tb`, `gt` lines). Fewer draws or
 less time on the PC hints that an idea saves work; it is never a measurement
-of the Vita, whose CPU and GPU are very different.
+of the Vita, whose CPU and GPU are very different. `CWOC_PCPROF=20000` with
+`CWOC_RT=1` samples where the game thread spends its time
+(`scripts/pc_prof.py`).
 
 ## What only the Vita can check
 

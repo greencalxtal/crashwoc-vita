@@ -126,15 +126,15 @@ def main():
             scene, name, ok, rc, secs, tail = f.result()
             print("%-10s %-12s %s (%.0f s)" % (name, scene, "ok" if ok else "FAILED rc=%s" % rc, secs), flush=True)
             if not ok:
-                failed.add(scene)
+                failed.add((scene, name))
                 sys.stdout.write(tail + "\n")
-    # scenes where a run failed are reported and left out of the comparison
+    # runs that failed are reported and left out of the comparison
     rc = 2 if failed else 0
     if failed:
-        print("failed (not compared): %s" % ", ".join(sorted(failed)), flush=True)
+        print("failed (not compared): %s" % ", ".join("%s/%s" % (n, s) for s, n in sorted(failed)), flush=True)
     ref = variants[0][0]
     for name, _ in variants[1:]:
-        for scene in [s for s in scenes if s not in failed]:
+        for scene in [s for s in scenes if (s, ref) not in failed and (s, name) not in failed]:
             print("== %s vs %s: %s" % (name, ref, scene), flush=True)
             if a.hash:
                 r = subprocess.run([sys.executable, str(HERE / "drawhash_cmp.py"), str(out / ref / (scene + ".log")),
