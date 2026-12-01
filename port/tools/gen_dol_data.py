@@ -158,6 +158,73 @@ def parse_asm(asm_dir):
     return objs
 
 
+# ---------------------------------------------------------- clang type probe
+# GCC describes every `extern` variable a unit uses in its DWARF; clang only
+# describes definitions. For a clang build (the PC build with zig cc) each
+# unit is compiled once more with, after its own code, a pointer variable per
+# DOL symbol it uses: `__typeof__(X) *__dwprobe_X;`. The pointee of that
+# definition is X's type as the unit declares it.
+
+PROBE_PREFIX = "__dwprobe_"
+
+
+def dwarf_probe(objs, names, ccdb_path, probe_dir):
+    import json
+    from concurrent.futures import ThreadPoolExecutor
+    entries = {}
+    for e in json.load(open(ccdb_path)):
+        out = e.get("output")
+        if out:
+            entries[os.path.normpath(os.path.join(e["directory"], out))] = e
+    nm = [os.environ.get("NM", "nm"), "-u"] + os.environ.get("NM_FLAGS", "").split()
+    os.makedirs(probe_dir, exist_ok=True)
+
+    def one(obj):
+        e = entries.get(os.path.normpath(os.path.abspath(obj)))
+        if e is None:
+            return None
+        syms = sorted({l.split()[-1] for l in subprocess.run(nm + [obj], capture_output=True, text=True)
+                       .stdout.splitlines() if l.strip()} & names)
+        if not syms:
+            return None
+        src = os.path.normpath(os.path.join(e["directory"], e["file"]))
+        base = os.path.join(probe_dir, re.sub(r"[^A-Za-z0-9_.]", "_", os.path.relpath(src, "/")))
+        cmd = e.get("arguments") or __import__("shlex").split(e["command"])
+        for _ in range(4):
+            with open(base + ".c", "w") as f:
+                f.write('#include "%s"\n' % src)
+                for sym in syms:
+                    f.write("__typeof__(%s) *%s%s;\n" % (sym, PROBE_PREFIX, sym))
+            c, skip = [], False
+            for arg in cmd:
+                if skip:
+                    skip = False
+                    c.append(base + ".o")
+                elif arg == "-o":
+                    skip = True
+                    c.append(arg)
+                elif os.path.normpath(os.path.join(e["directory"], arg)) == src:
+                    c.append(base + ".c")
+                elif re.fullmatch(r"-O[0-9sgz]?", arg):
+                    c.append("-O0")
+                else:
+                    c.append(arg)
+            r = subprocess.run(c + ["-w"], cwd=e["directory"], capture_output=True, text=True)
+            if r.returncode == 0:
+                return base + ".o"
+            # drop the probe lines the compiler refused (a name only declared
+            # inside a function, an implicit declaration) and try again
+            bad = {int(m) - 2 for m in re.findall(re.escape(base) + r"\.c:(\d+):\d+: error", r.stderr)}
+            if not bad:
+                break
+            syms = [x for i, x in enumerate(syms) if i not in bad]
+        sys.stderr.write("gen_dol_data: type probe of %s failed\n%s" % (src, r.stderr[-2000:]))
+        return None
+
+    with ThreadPoolExecutor(os.cpu_count() or 4) as ex:
+        return [o for o in ex.map(one, objs) if o]
+
+
 # --------------------------------------------------------------- DWARF types
 
 
@@ -197,6 +264,10 @@ class TypeDB:
                             continue
                         name = na.value.decode()
                         is_decl = "DW_AT_declaration" in die.attributes
+                        probe = name.startswith(PROBE_PREFIX)
+                        if probe:  # __dwprobe_X: a pointer to X's declared type
+                            name = name[len(PROBE_PREFIX):]
+                            is_decl = True
                         if name not in wanted:
                             continue
                         # the defining unit's type wins over `extern` declarations
@@ -205,6 +276,8 @@ class TypeDB:
                         if name in self.layouts and (is_decl or name in self.defined_layout):
                             continue
                         t = self._type(die)
+                        if probe and t is not None:
+                            t = self._type(t)
                         if t is None:
                             continue
                         try:
@@ -542,6 +615,7 @@ def main():
     ap.add_argument("--report")
     ap.add_argument("--types", help="file of `regex C-type` hints for DOL objects the C code reaches untyped")
     ap.add_argument("--extra", help="file with extra DOL data addresses to emit as dol_ADDR (ppc2c)")
+    ap.add_argument("--probe", help="compile_commands.json: probe the types of `extern` data (clang builds)")
     ap.add_argument("objs", nargs="+")
     a = ap.parse_args()
 
@@ -683,7 +757,13 @@ def main():
         warn.append("%s: followed by a copy of %s (%d bytes)" % (o.name, nb.name, nb.size))
     if follow:
         close_needed()  # the appended neighbours' pointer targets
-    types = TypeDB(objs, {o.name for o in needed if o.scope == "global"}, {t for _, t in hints})
+    typed_objs = objs
+    if a.probe:
+        probe_names = {o.name for o in needed if o.scope == "global"}
+        probes = dwarf_probe([o for o in objs if not PLATFORM_OBJ.search(o)], probe_names, a.probe,
+                             os.path.join(os.path.dirname(os.path.abspath(a.out)), "dwprobe"))
+        typed_objs = objs + probes
+    types = TypeDB(typed_objs, {o.name for o in needed if o.scope == "global"}, {t for _, t in hints})
     for o in needed:
         if o.scope == "global" and o.name in types.layouts:
             continue

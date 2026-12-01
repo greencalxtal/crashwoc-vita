@@ -31,6 +31,9 @@
 #include <psp2/kernel/cpu.h>
 #include <arm_neon.h>
 #include <sys/stat.h>
+#else
+#include <unistd.h>
+#define sceKernelDelayThread(us) usleep(us)
 #endif
 #include <math.h>
 #include <stddef.h>

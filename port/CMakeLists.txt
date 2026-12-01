@@ -8,6 +8,10 @@ if(DEFINED ENV{VITASDK} AND PORT_VITA)
 endif()
 
 project(crashwoc_port C)
+# clang builds: compile_commands.json, read by gen_dol_data.py's type probe
+if(CMAKE_C_COMPILER_ID MATCHES "Clang")
+  set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+endif()
 
 # decompilation tree (src/, include/, build/GCBE7D/asm): ../decomp when the
 # port lives in its own repository (scripts/setup_decomp), else the parent
@@ -144,12 +148,18 @@ add_custom_command(
   COMMENT "Translating selected PowerPC functions (ppc2c)")
 
 set(DOL_DATA_C ${CMAKE_CURRENT_BINARY_DIR}/port_dol_data.c)
+# clang writes no DWARF for `extern` variables: the generator then compiles
+# each unit once more to probe the types of the DOL data it uses
+set(_dol_probe)
+if(CMAKE_C_COMPILER_ID MATCHES "Clang")
+  set(_dol_probe --probe ${CMAKE_BINARY_DIR}/compile_commands.json)
+endif()
 add_custom_command(
   OUTPUT ${DOL_DATA_C}
   COMMAND ${CMAKE_COMMAND} -E env NM=${CMAKE_NM} "NM_FLAGS=${CWOC_NM_FLAGS}" ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_dol_data.py
           --dol ${CWOC_DOL} --asm ${CWOC_ASM_DIR} --out ${DOL_DATA_C}
           --report ${CMAKE_CURRENT_BINARY_DIR}/port_dol_data_report.txt
-          --extra ${RECOMP_WANTED} --types ${CMAKE_CURRENT_SOURCE_DIR}/dol_types.txt
+          --extra ${RECOMP_WANTED} --types ${CMAKE_CURRENT_SOURCE_DIR}/dol_types.txt ${_dol_probe}
           $<TARGET_OBJECTS:cwoc_objs>
   DEPENDS cwoc_objs $<TARGET_OBJECTS:cwoc_objs> ${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_dol_data.py ${RECOMP_WANTED}
           ${CMAKE_CURRENT_SOURCE_DIR}/dol_types.txt ${CMAKE_CURRENT_SOURCE_DIR}/tools/elf_compat.py
@@ -363,6 +373,17 @@ if(PORT_VITA)
     ${CWOC_VPK_FILES})
 else()
   target_compile_definitions(cwoc_objs PRIVATE PORT_PC=1)
+  # clang: an out-of-range float -> int conversion saturates (NaN -> 0), as
+  # the Vita's vcvt does; without it clang may treat the code as unreachable
+  # (NuGetFrameAdvance divides by a timer frequency that stays 0)
+  if(CMAKE_C_COMPILER_ID MATCHES "Clang")
+    target_compile_options(cwoc_objs PRIVATE -fno-strict-float-cast-overflow)
+    target_compile_options(crashwoc PRIVATE -fno-strict-float-cast-overflow)
+  endif()
+  # clang (zig cc, scripts/build_pc.sh) refuses a definition after an
+  # implicit declaration: declare those functions first
+  set_property(SOURCE ${SRC}/gamecode/main.c ${SRC}/gamecode/vehicle.c ${SRC}/nu3dx/nuvport.c APPEND PROPERTY
+    COMPILE_OPTIONS "-include${CMAKE_CURRENT_SOURCE_DIR}/include/port_implicit.h")
   if(NOT PORT_OPT)
     set(PORT_OPT -O1)
   endif()

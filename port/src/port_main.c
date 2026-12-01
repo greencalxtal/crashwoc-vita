@@ -109,7 +109,60 @@ static unsigned g_arm_mhz_before;
 static int g_arm_rc, g_arm_rc2;
 #endif
 
+#ifndef PORT_VITA
+/* PC: a crash prints where it happened (no debugger needed): the faulting
+ * address and the call stack, for addr2line -f -e crashwoc <addresses> */
+#include <execinfo.h>
+#include <signal.h>
+#include <ucontext.h>
+#if defined(__i386__) && !defined(REG_ESP) /* sys/ucontext.h hides them without _GNU_SOURCE */
+#define REG_ESP 7
+#define REG_EIP 14
+#endif
+#include <unistd.h>
+static void pc_crash_handler(int sig, siginfo_t *si, void *uc) {
+    void *bt[64];
+    int n = backtrace(bt, 64);
+    char msg[96];
+    int len = snprintf(msg, sizeof(msg), "crash: signal %d at %p, stack:\n", sig, si->si_addr);
+    write(2, msg, len);
+#if defined(__i386__) && defined(REG_ESP)
+    { /* a jump to a bad address leaves no frame: show the words at the stack top */
+        const unsigned *sp = (const unsigned *)((ucontext_t *)uc)->uc_mcontext.gregs[REG_ESP];
+        int i;
+        len = snprintf(msg, sizeof(msg), "eip %08x esp %p:", (unsigned)((ucontext_t *)uc)->uc_mcontext.gregs[REG_EIP],
+                       (const void *)sp);
+        write(2, msg, len);
+        for (i = 0; i < 16; i++) {
+            len = snprintf(msg, sizeof(msg), " %08x", sp[i]);
+            write(2, msg, len);
+        }
+        write(2, "\n", 1);
+    }
+#else
+    (void)uc;
+#endif
+    backtrace_symbols_fd(bt, n, 2);
+    _exit(128 + sig);
+}
+
+static void pc_crash_install(void) {
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_sigaction = pc_crash_handler;
+    sa.sa_flags = SA_SIGINFO;
+    sigaction(SIGSEGV, &sa, NULL);
+    sigaction(SIGBUS, &sa, NULL);
+    sigaction(SIGILL, &sa, NULL);
+    sigaction(SIGFPE, &sa, NULL);
+    sigaction(SIGABRT, &sa, NULL);
+}
+#endif
+
 int main(int argc, char **argv) {
+#ifndef PORT_VITA
+    pc_crash_install();
+#endif
 #ifdef PORT_VITA
     (void)*(volatile const unsigned char *)port_vita_text_pad;
     {
