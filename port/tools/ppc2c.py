@@ -1434,7 +1434,9 @@ class FnTr:
             # and leaves the result there. g_ppc_sp = r1: translated code the
             # C calls back gets its frames below this one
             hdr.append("  { static int on = -1; if (on < 0) on = ppc_native_flag(\"%s\", \"%s\");"
-                       " if (on) { g_ppc_sp = r1; shim_%s__native(); return; } }" % (var, f.name, f.name))
+                       " if (on == 1) { g_ppc_sp = r1; shim_%s__native(); return; }"
+                       " if (on == 2 && !g_ppc_verify_busy) { g_ppc_sp = r1; ppc_native_verify(shim_%s__native, rec_%s, \"%s\"); }"
+                       " g_ppc_verify_busy = 0; }" % (var, f.name, f.name, f.name, mangle(f), f.name))
         hdr.append("  PPCP_ENTER(%d);" % self.pid)
         if f.name in TRACE:
             hdr.append("  ppc_trace(0x%08Xu);" % f.addr)

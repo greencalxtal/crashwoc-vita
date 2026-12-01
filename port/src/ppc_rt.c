@@ -20,13 +20,169 @@ void ppc_fatal(const char *msg) {
 }
 
 /* recomp.txt "!native=VAR": the translated function runs the decompiled C
- * (F__native) instead when VAR is set to something other than 0 */
+ * (F__native) instead when VAR is set to something other than 0. VAR=2 (PC
+ * only, debugging): both run on every call and the memory they leave is
+ * compared (ppc_native_verify); the game goes on with the translation. */
 int ppc_native_flag(const char *var, const char *fn) {
     const char *e = getenv(var);
-    int on = e && e[0] && e[0] != '0';
-    if (on) port_log("ppc2c: %s runs its decompiled C (%s)", fn, var);
+    int on = e && e[0] && e[0] != '0' ? (e[0] == '2' ? 2 : 1) : 0;
+    if (on == 1) port_log("ppc2c: %s runs its decompiled C (%s)", fn, var);
+    if (on == 2) port_log("ppc2c: %s: decompiled C checked against the translation on each call (%s=2)", fn, var);
     return on;
 }
+
+int g_ppc_verify_busy;
+#ifdef PORT_VITA
+void ppc_native_verify(void (*shim)(void), void (*rec)(void), const char *fn) {
+    (void)shim;
+    (void)rec;
+    (void)fn; /* PC only (fork) */
+}
+#else
+#include <fcntl.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/wait.h>
+#include <unistd.h>
+/* The writable memory of the process (the executable's data and bss, the
+ * heap, anonymous mappings) as [start, end) ranges; the thread stacks and
+ * the PPC stack and registers are left out (they differ by design). */
+#define PVD_MAXR 256
+typedef struct { uintptr_t a, b; } PvdRange;
+static int pvd_ranges(PvdRange *r) {
+    FILE *f = fopen("/proc/self/maps", "r");
+    char line[512];
+    int n = 0;
+    if (!f) return 0;
+    while (fgets(line, sizeof(line), f) && n < PVD_MAXR) {
+        unsigned long a, b;
+        char perm[8], path[400] = "";
+        if (sscanf(line, "%lx-%lx %7s %*s %*s %*s %399s", &a, &b, perm, path) < 3) continue;
+        if (perm[0] != 'r' || perm[1] != 'w') continue;
+        if (path[0] && !strstr(path, "crashwoc") && strcmp(path, "[heap]")) continue;
+        /* small anonymous maps are the libraries' TLS and bss tails, not the game */
+        if (!path[0] && (b - a > 256u * 1024u * 1024u || b - a < 64u * 1024u)) continue;
+        r[n].a = a;
+        r[n].b = b;
+        n++;
+    }
+    fclose(f);
+    return n;
+}
+static void pvd_child(void (*fn)(void), const char *path, const PvdRange *r, int n) {
+    int fd, i;
+    alarm(20); /* a lock held by another thread of the parent would hang the child */
+    fn();
+    fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    if (fd < 0) _exit(1);
+    for (i = 0; i < n; i++) {
+        const unsigned char *p = (const unsigned char *)r[i].a;
+        size_t len = r[i].b - r[i].a, off = 0;
+        while (off < len) {
+            ssize_t w = write(fd, p + off, len - off > (1u << 20) ? (1u << 20) : len - off);
+            if (w <= 0) _exit(2);
+            off += (size_t)w;
+        }
+    }
+    close(fd);
+    _exit(0);
+}
+static int pvd_skip(uintptr_t ad) {
+    if (ad >= (uintptr_t)ppc_stack && ad < (uintptr_t)ppc_stack + PPC_STACK_SIZE) return 1;
+    if (ad >= (uintptr_t)&ppc && ad < (uintptr_t)(&ppc + 1)) return 1;
+    if (ad >= (uintptr_t)&g_ppc_sp && ad < (uintptr_t)(&g_ppc_sp + 1)) return 1;
+    /* the runtime's own frame bookkeeping for native -> translated calls */
+    if (ad >= (uintptr_t)&frame_cur && ad < (uintptr_t)(&frame_cur + 1)) return 1;
+    if (ad >= (uintptr_t)&n_outargs && ad < (uintptr_t)(&n_outargs + 1)) return 1;
+    return 0;
+}
+static void pvd_run2(void (*fn)(void), const char *path, const PvdRange *r, int n) {
+    pid_t pid = fork();
+    int st = 0;
+    if (pid == 0) pvd_child(fn, path, r, n);
+    if (pid > 0) waitpid(pid, &st, 0);
+}
+static void (*g_pvd_rec)(void);
+static void pvd_rec(void) {
+    g_ppc_verify_busy = 1; /* rec_F runs its translation, not this check */
+    g_pvd_rec();
+}
+/* in a child of the game (one thread, memory frozen): run both versions in
+ * two children of its own and compare what they leave; returns the number
+ * of differing words logged */
+static int pvd_compare(void (*shim)(void), const char *fn, int calls) {
+    static PvdRange r[PVD_MAXR];
+    char pn[96], pt[96];
+    int n, i, fdn, fdt, nd = 0;
+    size_t total = 0, off;
+    unsigned char *mn, *mt;
+    n = pvd_ranges(r);
+    for (i = 0; i < n; i++) total += r[i].b - r[i].a;
+    snprintf(pn, sizeof(pn), "/dev/shm/cwoc-pvd-%d-nat", (int)getpid());
+    snprintf(pt, sizeof(pt), "/dev/shm/cwoc-pvd-%d-tr", (int)getpid());
+    pvd_run2(shim, pn, r, n);
+    pvd_run2(pvd_rec, pt, r, n);
+    fdn = open(pn, O_RDONLY);
+    fdt = open(pt, O_RDONLY);
+    mn = fdn >= 0 ? mmap(NULL, total, PROT_READ, MAP_PRIVATE, fdn, 0) : MAP_FAILED;
+    mt = fdt >= 0 ? mmap(NULL, total, PROT_READ, MAP_PRIVATE, fdt, 0) : MAP_FAILED;
+    if (mn == MAP_FAILED || mt == MAP_FAILED) {
+        port_log("pvd %s: no dump (call %d)", fn, calls);
+        nd = -1;
+    } else {
+        off = 0;
+        for (i = 0; i < n && nd < 64; i++) {
+            size_t len = r[i].b - r[i].a, k = 0;
+            while (k < len && nd < 64) {
+                size_t pg = len - k > 4096 ? 4096 : len - k;
+                if (memcmp(mn + off + k, mt + off + k, pg)) {
+                    size_t j;
+                    for (j = 0; j < pg && nd < 64; j += 4) {
+                        uintptr_t ad = r[i].a + k + j;
+                        u32 a, b;
+                        memcpy(&a, mn + off + k + j, 4);
+                        memcpy(&b, mt + off + k + j, 4);
+                        if (a == b || pvd_skip(ad)) continue;
+                        port_log("pvd %s call %d: %08lx native %08x translated %08x", fn, calls, (unsigned long)ad, a, b);
+                        nd++;
+                    }
+                }
+                k += pg;
+            }
+            off += len;
+        }
+    }
+    unlink(pn);
+    unlink(pt);
+    return nd;
+}
+
+void ppc_native_verify(void (*shim)(void), void (*rec)(void), const char *fn) {
+    static int calls, bad, quiet;
+    pid_t pid;
+    int st = 0;
+    calls++;
+    if (quiet) return;
+    g_pvd_rec = rec;
+    fflush(NULL);
+    pid = fork();
+    if (pid == 0) {
+        int nd = pvd_compare(shim, fn, calls);
+        fflush(NULL);
+        _exit(nd < 0 ? 255 : nd > 0);
+    }
+    if (pid > 0) waitpid(pid, &st, 0);
+    if (!WIFEXITED(st) || WEXITSTATUS(st) == 255) {
+        port_log("pvd %s: check failed at call %d", fn, calls);
+        quiet = 1;
+    } else if (WEXITSTATUS(st)) {
+        if (++bad >= 3) quiet = 1;
+    }
+    if (quiet) port_log("pvd %s: stopped after %d calls (%d differing)", fn, calls, bad);
+    else if (calls % 300 == 0) port_log("pvd %s: %d calls checked, %d differing", fn, calls, bad);
+}
+#endif
 
 static void ppc_init_stack(void) {
     if (!g_ppc_sp)

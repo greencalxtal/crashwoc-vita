@@ -24,6 +24,8 @@ extern const struct ppc_shim ppc_shims[];
 void ppc_fatal(const char *msg) __attribute__((noreturn));
 void ppc_call_indirect(u32 target);
 int ppc_native_flag(const char *var, const char *fn);
+extern int g_ppc_verify_busy;
+void ppc_native_verify(void (*shim)(void), void (*rec)(void), const char *fn);
 void ppc_missing(const char *name);
 void ppc_va_sprintf(void);
 void ppc_trace(u32 addr);
