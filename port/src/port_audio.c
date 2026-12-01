@@ -388,6 +388,12 @@ u32 DTKQueueTrack(char *fileName, void *track, u32 eventMask, void (*callback)(u
     FILE *f;
     (void)eventMask;
     (void)callback;
+    {
+        /* voices in the chosen language (port_hooks.c) */
+        static char voice[256];
+        const char *port_voice_path(const char *name, char *buf, size_t cap);
+        fileName = (char *)port_voice_path(fileName, voice, sizeof(voice));
+    }
     f = port_fopen(fileName, "rb");
     if (!f) {
         port_log("dtk: cannot open %s", fileName ? fileName : "?");

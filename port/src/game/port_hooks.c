@@ -235,3 +235,52 @@ void port_fogclip_update(float pnear, float pfar) {
     }
     port_fog_farclip = cap;
 }
+
+/* ---- Voices in the chosen language ----
+ * The USA DOL names its cutscene and hint voices VCE_ENG\<name> (ss.c builds
+ * /sfx/VCE_ENG/<name>.adp), but the disc also carries the PAL voices of the
+ * other five text languages, named after a prefix of their own:
+ * USCRN01 -> vce_spa/EScrn01, us_coc25 -> ESCOC25, COR013 -> ESCOR13,
+ * AKU_INTR -> ESAKUINT, INTRO1 -> ESIntro1 (file lookup ignores case). The
+ * first candidate that exists is played; else the English one (LOGOS has no
+ * other version). Every voice of the five languages is reached this way. */
+#include <stdio.h>
+#include <string.h>
+#include <strings.h>
+const char *port_fs_resolve(const char *name);
+const char *port_voice_path(const char *name, char *buf, size_t cap) {
+    static const char *const dir[6] = { NULL, "vce_fre", "vce_ger", "vce_ita", "vce_spa", "vce_dut" };
+    static const char *const pre[6] = { NULL, "FR", "DE", "IT", "ES", "NL" };
+    const char *p, *base, *dot;
+    char b[32], cand[6][40];
+    int l = Game.language, n = 0, k, len;
+    if (!name || l < 1 || l > 5) return name;
+    for (p = name; *p; p++)
+        if (strncasecmp(p, "vce_eng", 7) == 0 && (p[7] == '/' || p[7] == '\\')) break;
+    if (!*p) return name;
+    base = p + 8;
+    dot = strrchr(base, '.');
+    len = dot ? (int)(dot - base) : (int)strlen(base);
+    if (len <= 0 || len >= (int)sizeof(b)) return name;
+    /* no <ctype.h> here: its _ctype_ table would be taken for the DOL's own
+     * (gen_dol_data.py defines the game's undefined symbols) */
+    for (k = 0; k < len; k++) b[k] = (base[k] >= 'a' && base[k] <= 'z') ? (char)(base[k] - 32) : base[k];
+    b[len] = 0;
+    if (strncmp(b, "US_", 3) == 0) {
+        snprintf(cand[n++], sizeof(cand[0]), "%s%s", pre[l], b + 3);
+        snprintf(cand[n++], sizeof(cand[0]), "%s_%s", pre[l], b + 3);
+    } else if (strncmp(b, "US", 2) == 0) {
+        snprintf(cand[n++], sizeof(cand[0]), "%s%s", pre[l], b + 2);
+        snprintf(cand[n++], sizeof(cand[0]), "%s_%s", pre[l], b + 2);
+    }
+    if (strncmp(b, "COR", 3) == 0 && b[3] >= '0' && b[3] <= '9')
+        snprintf(cand[n++], sizeof(cand[0]), "%sCOR%02d", pre[l], atoi(b + 3));
+    if (strcmp(b, "AKU_INTR") == 0) snprintf(cand[n++], sizeof(cand[0]), "%sAKUINT", pre[l]);
+    snprintf(cand[n++], sizeof(cand[0]), "%s%s", pre[l], b);
+    snprintf(cand[n++], sizeof(cand[0]), "%s", b);
+    for (k = 0; k < n; k++) {
+        snprintf(buf, cap, "%.*s%s/%s%s", (int)(p - name), name, dir[l], cand[k], dot ? dot : "");
+        if (port_fs_resolve(buf)) return buf;
+    }
+    return name;
+}
