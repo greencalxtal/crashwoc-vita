@@ -683,6 +683,24 @@ static const char *VS_SRC =
  * colour clamped), so a clamp is dropped when the stage provably stays in
  * [0, 1]: same pixels, fewer fragment instructions. */
 static int g_tevfold = -1;
+/* CWOC_HALF (Vita; default off): fragment shaders compiled in half precision
+ * (vitaGL's fast precision), vertex shaders at full precision (geometry far
+ * from the origin moved by up to a pixel when everything was half, castle
+ * +6.3 fps with CWOC_SHOPT=3p). =2: and the texture coordinate varying kept
+ * highp (repeated ground textures have large coordinates). The sources get a
+ * marker, so their caches never mix with the full-precision ones. */
+static int g_half = -1;
+static int half_mode(void) {
+    if (g_half < 0) {
+        const char *e = getenv("CWOC_HALF");
+        g_half = e && (e[0] == '1' || e[0] == '2') ? e[0] - '0' : 0;
+#ifndef PORT_VITA
+        g_half = 0;
+#endif
+        if (g_half) port_log("gx: fragment shaders in half precision (CWOC_HALF=%d)", g_half);
+    }
+    return g_half;
+}
 static const char *VS_SRC2 =
     PORT_GLSL_HEADER
     "attribute vec3 a_pos;\n"
@@ -866,10 +884,14 @@ static ShaderEntry *get_shader_inner(void) {
 
     /* fragment shader: TEV */
     p = fs;
+    if (half_mode()) p += sprintf(p, "/* half %d */\n", g_half);
     p += sprintf(p, "%s", PORT_GLSL_HEADER);
-    if (!g_tevfold) p += sprintf(p, "varying vec4 v_clr;\nvarying vec2 v_tex;\nvarying float v_fog;\n");
-    else p += sprintf(p, "%s%s%s", use_clr ? "varying vec4 v_clr;\n" : "", use_tex ? "varying vec2 v_tex;\n" : "",
-                      use_fog ? "varying float v_fog;\n" : "");
+    {
+        const char *vt = g_half == 2 ? "varying highp vec2 v_tex;\n" : "varying vec2 v_tex;\n";
+        if (!g_tevfold) p += sprintf(p, "varying vec4 v_clr;\n%svarying float v_fog;\n", vt);
+        else p += sprintf(p, "%s%s%s", use_clr ? "varying vec4 v_clr;\n" : "", use_tex ? vt : "",
+                          use_fog ? "varying float v_fog;\n" : "");
+    }
     for (i = 0; i < MAX_TEV; i++) p += sprintf(p, "uniform sampler2D u_tex%d;\n", i);
     p += sprintf(p, "uniform vec2 u_alpharef;\nuniform vec3 u_fogcol;\n");
     if (g_fxdepth_gen) p += sprintf(p, "uniform sampler2D u_fxdepth;\nuniform vec4 u_fxdscale;\n");
@@ -1299,6 +1321,27 @@ static void ensure_program(ShaderEntry *e) {
     t2 = port_prof_now();
     g_shc_us[0] += t1 - t0;
     g_shc_us[1] += t2 - t1;
+#ifdef PORT_VITA
+    if (half_mode() && !f_old && !v_old) {
+        /* vitaGL compiles every shader of a program that is not compiled
+         * yet, at link time, with the compiler options of that moment: the
+         * new vertex shader first goes through a program of its own at full
+         * precision */
+        static GLuint dummy_fs;
+        GLuint dp = glCreateProgram();
+        int r;
+        if (!dummy_fs) dummy_fs = shader_obj(GL_FRAGMENT_SHADER, PORT_GLSL_HEADER "void main() { gl_FragColor = vec4(1.0); }\n", &r);
+        glAttachShader(dp, v);
+        glAttachShader(dp, dummy_fs);
+        glBindAttribLocation(dp, 0, "a_pos");
+        glBindAttribLocation(dp, 1, "a_nrm");
+        glBindAttribLocation(dp, 2, "a_clr");
+        glBindAttribLocation(dp, 3, "a_tex");
+        glLinkProgram(dp);
+        glDeleteProgram(dp);
+    }
+    if (half_mode() && !f_old) vglSetupRuntimeShaderCompiler(SHARK_OPT_FAST, GL_TRUE, GL_TRUE, GL_TRUE);
+#endif
     e->prog = glCreateProgram();
     glAttachShader(e->prog, v);
     glAttachShader(e->prog, f);
@@ -1307,6 +1350,9 @@ static void ensure_program(ShaderEntry *e) {
     glBindAttribLocation(e->prog, 2, "a_clr");
     glBindAttribLocation(e->prog, 3, "a_tex");
     glLinkProgram(e->prog);
+#ifdef PORT_VITA
+    if (half_mode() && !f_old) vglSetupRuntimeShaderCompiler(SHARK_OPT_FAST, GL_TRUE, GL_FALSE, GL_TRUE); /* vitaGL's defaults */
+#endif
     tl = port_prof_now();
     {
         GLint ok = 0;
