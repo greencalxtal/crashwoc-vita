@@ -12,6 +12,10 @@ memory stalls).
 Usage: scripts/gpuprof_report.py PREFIX    (e.g. bench/castle_1.gpuprof)
 GPUPROF_SRC: the psp2-cex-gpues4-prof checkout (default: the one inside
 ~/vita-dev/third_party/vita-agent-use/agent/tools).
+GPUPROF_PRECOMPUTED=1: time the capture even though it has precomputed draws
+(vitaGL's glClear and blits; analyze.py refuses them as "not validated"),
+assuming each one is one batch of its scene like any other draw. Their own
+time stays unattributed (no shader is decoded for them).
 """
 import collections
 import csv
@@ -83,6 +87,13 @@ def whole_window(an, rep, frames):
 def main():
     prefix = sys.argv[1]
     an = load_analyzer()
+    if os.environ.get("GPUPROF_PRECOMPUTED") == "1":
+        timing_fn = an.sampled_timing
+
+        def as_draw(e):
+            return dict(e, object=4) if e["kind"] == 17 and e["object"] == 6 else e
+
+        an.sampled_timing = lambda events, *a, **k: timing_fn([as_draw(e) for e in events], *a, **k)
     with open(prefix + ".capture.csv", encoding="utf-8", errors="replace", newline="") as f:
         events, dropped = an.read_capture(f)
     rep = an.summarize(events, dropped)
