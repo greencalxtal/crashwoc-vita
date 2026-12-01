@@ -31,8 +31,6 @@ Today most scenes run at 55–60 fps and the busiest (*Castle*) around 50.
 |---|---|---|
 | In-game installer | Copy the disc image to `ux0:data/crashwoc/`; the game extracts and verifies the files the first time it starts, so no PC tool is needed. Needs ~2.4 GB free while installing (0.9 GB after deleting the image) | medium |
 | *Crash Blast* (GBA minigame) | See below | medium–high |
-| Button remapping | Choose the action of each button in pause > Options (saved) | low–medium |
-| 3D resolution option | Full resolution or dynamic (85 % when the GPU is busy) from pause > Options instead of `env.txt` | low |
 | Release with LiveArea art | Bubble, background and startup image in the released VPK | low |
 
 ## Crash Blast (GBA minigame)
