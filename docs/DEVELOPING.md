@@ -115,6 +115,14 @@ decompilation and mark it `Name !native=CWOC_X` in `recomp.txt`; with
 `-DCWOC_RECOMP_LIST=<copy of the list>` tries a list without touching the
 tree.
 
+To find where a function's C goes wrong, run the PC build with `CWOC_X=2`:
+every call runs both versions from a frozen copy of the game (two child
+processes) and the log lists the memory words they leave differently
+(`pvd <function> call <n>: <address> native <x> translated <y>`; `nm` on
+`build-pc/crashwoc` names the variable). Add `CWOC_RT=1` for functions that
+draw, so their GX commands are compared too. The first differing field and
+the retail assembly around the code that writes it show the mistake.
+
 ### Work counts on the PC
 
 The PC log ends with counts per frame: GX blocks, GL draws and vertices, and
