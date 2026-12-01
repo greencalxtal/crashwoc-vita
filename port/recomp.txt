@@ -26,7 +26,7 @@ MoveGameCamera
 InitChases
 InitChase
 UpdateChase
-UpdateCrates
+UpdateCrates !native=CWOC_NATCRATES
 ResetCrates
 DrawCrateExplosions
 ResetPlayerMoves
@@ -51,7 +51,7 @@ UpdateAwards
 HubSelect
 HubLevelSelect
 HubDrawItems
-DrawWumpa
+DrawWumpa !native=CWOC_NATWUMPA
 UpdateMask
 InputNewLetter
 DrawNameInputTable
@@ -251,7 +251,7 @@ NuAnimCurveSetApplyBlendToJoint2
 NuAnimCurve2SetApplyToMatrix
 NuHGobjDestroyDynamic
 NuHGobjEvalAnim2
-NuHGobjEvalAnim
+NuHGobjEvalAnim !native=CWOC_NATHGANIM
 NuHGobjEvalAnimBlend
 NuHGobjRndrMtxDwa
 NuHGobjEval
