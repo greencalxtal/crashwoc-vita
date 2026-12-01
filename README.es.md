@@ -87,7 +87,7 @@ tu propia copia del juego: este proyecto **no incluye archivos del juego**.
 | Select | Y de GameCube (muestra los contadores del HUD mientras se mantiene) |
 | Start | Start / pausa |
 | Start > Opciones > Pantalla | Modo de pantalla: 4:3, estirado, panorámico (se guarda) |
-| Start > Opciones > FPS | 30 (30 constantes, cada frame dos vblanks en pantalla) o desbloqueados (hasta 60; se guarda) |
+| Start > Opciones > FPS | 30 (30 constantes, cada frame dos vblanks en pantalla) o 60 (cada vblank; la pantalla va a 60 Hz, nunca más; se guarda) |
 | Start > Opciones > Mostrar FPS | Fotogramas por segundo en la esquina superior izquierda on/off, con la letra del juego (se guarda) |
 
 Los botones que aparecen en pantalla son los de la Vita (X, cuadrado,

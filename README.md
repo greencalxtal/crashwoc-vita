@@ -85,7 +85,7 @@ the game: this project contains **no game files**.
 | Select | GameCube Y (shows the HUD counters while held) |
 | Start | Start / pause |
 | Start > Options > Screen | Screen mode: 4:3, stretched, widescreen (saved) |
-| Start > Options > Frame rate | 30 FPS (an even 30, every frame shown for two vblanks) or unlocked (up to 60; saved) |
+| Start > Options > Frame rate | 30 FPS (an even 30, every frame shown for two vblanks) or 60 FPS (every vblank; the screen is 60 Hz, so never more; saved) |
 | Start > Options > Show FPS | Frames per second in the top-left corner on/off, in the game's font (saved) |
 
 The game's on-screen button prompts show the Vita buttons (cross, square,
