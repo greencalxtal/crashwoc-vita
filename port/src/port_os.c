@@ -6,6 +6,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef PORT_VITA
+#include <psp2/apputil.h>
+#include <psp2/system_param.h>
+#endif
 
 typedef long long s64_t;
 
@@ -207,3 +211,38 @@ void Reseter(int a) { (void)a; }
 
 /* Memory card / GBA hardware initialisation: not applicable. */
 void GBA_Init(void) {}
+
+/* The game's language at boot (DefaultGame, decomp game.c), before a save
+ * sets its own: the console's language when the game has it (text tables:
+ * EN FR DE IT ES NL), else English. CWOC_LANG=<0..5> overrides it. */
+int port_default_language(void) {
+    const char *e = getenv("CWOC_LANG");
+    int lang = 0, v = -1;
+    if (e && *e) {
+        lang = atoi(e);
+        if (lang < 0 || lang > 5) lang = 0;
+        port_log("language: %d (CWOC_LANG)", lang);
+        return lang;
+    }
+#ifdef PORT_VITA
+    {
+        SceAppUtilInitParam ip;
+        SceAppUtilBootParam bp;
+        memset(&ip, 0, sizeof(ip));
+        memset(&bp, 0, sizeof(bp));
+        sceAppUtilInit(&ip, &bp); /* an error if already done: harmless */
+        if (sceAppUtilSystemParamGetInt(SCE_SYSTEM_PARAM_ID_LANG, &v) == 0) {
+            switch (v) {
+            case SCE_SYSTEM_PARAM_LANG_FRENCH: lang = 1; break;
+            case SCE_SYSTEM_PARAM_LANG_GERMAN: lang = 2; break;
+            case SCE_SYSTEM_PARAM_LANG_ITALIAN: lang = 3; break;
+            case SCE_SYSTEM_PARAM_LANG_SPANISH: lang = 4; break;
+            case SCE_SYSTEM_PARAM_LANG_DUTCH: lang = 5; break;
+            default: lang = 0; break;
+            }
+        }
+    }
+#endif
+    port_log("language: %d (console language %d)", lang, v);
+    return lang;
+}
