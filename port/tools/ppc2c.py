@@ -338,6 +338,11 @@ class Ctx:
                 # function only the translation provides): needs a wrapper
                 self.undefined.add(n)
         self.protos = load_protos(a.objs)
+        # recomp.txt "!native": the decompiled C of F is defined as F__native.
+        # F has the same signature as F__native, whose definition describes
+        # it best (clang describes F only where a caller declared it)
+        for n in [n for n in self.protos if n.endswith("__native")]:
+            self.protos[n[:-len("__native")]] = self.protos[n]
         self.ti = ppc_types.TypeInfo(a.objs)
         self.narrow_fixes = 0
         self.units = set()
@@ -1421,8 +1426,16 @@ class FnTr:
         body.append("  PPC_RETURN();")
         hdr = ["/* %s (%s) @ %08X */" % (f.name, f.file, f.addr),
                "void rec_%s(void) {" % mangle(f),
-               "  PPC_REGS();",
-               "  PPCP_ENTER(%d);" % self.pid]
+               "  PPC_REGS();"]
+        var = getattr(self.cx, "native_switch", {}).get((f.file, f.name))
+        if var:
+            # the arguments are in the ppc context (callers save them before
+            # calling rec_X; the wrapper puts them there): the shim reads them
+            # and leaves the result there. g_ppc_sp = r1: translated code the
+            # C calls back gets its frames below this one
+            hdr.append("  { static int on = -1; if (on < 0) on = ppc_native_flag(\"%s\", \"%s\");"
+                       " if (on) { g_ppc_sp = r1; shim_%s__native(); return; } }" % (var, f.name, f.name))
+        hdr.append("  PPCP_ENTER(%d);" % self.pid)
         if f.name in TRACE:
             hdr.append("  ppc_trace(0x%08Xu);" % f.addr)
         return "\n".join(hdr + body + ["}", ""])
@@ -1597,8 +1610,11 @@ def main():
     cx.need_wrapper = set()
 
     seeds = []
+    cx.native_switch = {}  # (file, name) -> env var: "!native=VAR" (decompiled C as F__native)
     for line in open(a.list):
-        line = line.split("#")[0].split("!")[0].strip()
+        line = line.split("#")[0]
+        opts = line.split("!")[1:]
+        line = line.split("!")[0].strip()
         if not line:
             continue
         name, _, file = line.partition("@")
@@ -1617,6 +1633,17 @@ def main():
         seeds.append(f)
         cx.want_func(f)
         cx.need_wrapper.add((f.file, f.name))
+        for o in opts:
+            o = o.strip()
+            if o.startswith("native="):
+                nat = f.name + "__native"
+                if nat not in cx.protos:
+                    cx.errors.append("%s !native: no %s in the C objects (rename the decompiled C under PORT)"
+                                     % (f.name, nat))
+                    continue
+                cx.native_switch[(f.file, f.name)] = o.split("=", 1)[1].strip()
+                cx.externs[nat] = "func"
+                cx.native_calls.add(nat)
 
     seed_keys = {(f.file, f.name) for f in seeds}
     addr_taken_all = set()
@@ -1729,6 +1756,9 @@ def main():
     for key in cx.recomp:
         lines.append("void rec_%s(void);" % mangle(cx.funcs[key]))
     lines.append("")
+    for key in sorted(cx.native_switch):
+        nat = cx.funcs[key].name + "__native"
+        lines.append(gen_shim(nat, cx.protos[nat]))
     for key in sorted(cx.need_wrapper):
         f = cx.funcs[key]
         p = cx.protos.get(RENAME.get(f.name, f.name))

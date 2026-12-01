@@ -1,6 +1,10 @@
 # Functions translated from the original PowerPC code by tools/ppc2c.py.
 # One per line: Name, or Name@unit.s for a file-local (static) function.
 # Their decompiled C (or asm-only stub) is made weak; the translation wins.
+# "Name !native=CWOC_X": the decompiled C is also linked, renamed Name__native
+# under PORT in the decompilation; with CWOC_X=1 (env.txt) the translation
+# calls it instead of running its own code. Only for functions whose C keeps
+# the game identical (scripts/pc_run.py --hash); the default stays translated.
 
 main
 
@@ -32,10 +36,10 @@ ManageCreatures
 ModelAnimDuration
 AddCreature
 MovePlayer
-ProcessCreatures
+ProcessCreatures !native=CWOC_NATMISC
 EvalModelAnim
-StoreLocatorMatrices
-DrawCharacterModel
+StoreLocatorMatrices !native=CWOC_NATMISC
+DrawCharacterModel !native=CWOC_NATMISC
 DrawCreatures
 LoadCutComponents
 PlayCutMovie
@@ -128,7 +132,7 @@ CheckGates
 DrawRings
 GameVP
 DrawPanel
-UpdatePlayerStats
+UpdatePlayerStats !native=CWOC_NATMISC
 DrawPanelDebris
 DrawGlider
 GliderFire
@@ -238,11 +242,11 @@ NuPs2PadDemoEnd
 # --- engine: animation evaluation / debris (decompiled C does not match)
 GenDebMomAdjFromPosRevTree
 SetupDebris
-DebrisDoSounds
+DebrisDoSounds !native=CWOC_NATDEBRIS
 NuAnimCurve2SetApplyToJoint
 NuAnimCurve2SetApplyToJointBasic
 NuAnimCurveSetApplyToJoint2
-NuAnimCurveSetApplyToJointBasic
+NuAnimCurveSetApplyToJointBasic !native=CWOC_NATANIM
 NuAnimCurveSetApplyBlendToJoint2
 NuAnimCurve2SetApplyToMatrix
 NuHGobjDestroyDynamic
@@ -290,7 +294,7 @@ DebrisStartOffset
 DebrisSetTrigger
 DebrisSetGroupID
 FindDebrisEffectStack
-AddDebrisEffectToStack
+AddDebrisEffectToStack !native=CWOC_NATDEBRIS
 RemoveDebrisEffectFromStack
 AddFiniteShotDebrisEffect
 AddVariableShotDebrisEffectMtx2
@@ -299,12 +303,12 @@ AddVariableShotDebrisEffect
 AddDebrisEffect
 DebrisSetup
 DebrisSetRenderGroup
-DebrisDraw
-Debris
+DebrisDraw !native=CWOC_NATDEBRIS
+Debris !native=CWOC_NATDEBRIS
 LookupDebrisEffect
 DebrisRegisterCutoffCameraVec
 CameraEmitterDistance
-DebrisCollisionCheck
+DebrisCollisionCheck !native=CWOC_NATDEBRIS
 NuRndrParticleGroup
 # renderpsdma: native (PORT batches its quads into one GX block)
 GenericDebinfoDmaTypeUpdate

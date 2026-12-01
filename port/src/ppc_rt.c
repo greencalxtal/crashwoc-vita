@@ -19,6 +19,15 @@ void ppc_fatal(const char *msg) {
     abort();
 }
 
+/* recomp.txt "!native=VAR": the translated function runs the decompiled C
+ * (F__native) instead when VAR is set to something other than 0 */
+int ppc_native_flag(const char *var, const char *fn) {
+    const char *e = getenv(var);
+    int on = e && e[0] && e[0] != '0';
+    if (on) port_log("ppc2c: %s runs its decompiled C (%s)", fn, var);
+    return on;
+}
+
 static void ppc_init_stack(void) {
     if (!g_ppc_sp)
         g_ppc_sp = (u32)(uintptr_t)(ppc_stack + PPC_STACK_SIZE - 64);
