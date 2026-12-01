@@ -744,6 +744,9 @@ void DEMOSwapBuffers(void) {
     }
 #endif
     g_frames++;
+#ifndef PORT_VITA
+    { extern void port_pcprof_frame(int); port_pcprof_frame(g_frames); }
+#endif
 #ifdef PORT_PPCPROF
     { extern void port_ppcprof_frame(void); port_ppcprof_frame(); }
 #endif

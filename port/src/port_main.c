@@ -240,5 +240,8 @@ int main(int argc, char **argv) {
         port_audio_init(); /* after SDL video init (port_platform_init) */
     }
 
+#ifndef PORT_VITA
+    { extern void port_pcprof_init(void); port_pcprof_init(); } /* CWOC_PCPROF (port_pcprof.c) */
+#endif
     return cwoc_game_main(argc, argv);
 }
