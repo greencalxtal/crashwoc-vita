@@ -114,7 +114,10 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
 # Functions translated from the original PowerPC code (tools/ppc2c.py). Their
 # decompiled C (or asm-only stub) is made weak so the generated wrapper wins.
-set(RECOMP_LIST ${CMAKE_CURRENT_SOURCE_DIR}/recomp.txt)
+# CWOC_RECOMP_LIST: another list (experiments: which functions keep the game
+# identical with their decompiled C, scripts/pc_run.py --hash)
+set(CWOC_RECOMP_LIST "${CMAKE_CURRENT_SOURCE_DIR}/recomp.txt" CACHE FILEPATH "functions translated by ppc2c")
+set(RECOMP_LIST ${CWOC_RECOMP_LIST})
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${RECOMP_LIST})
 file(STRINGS ${RECOMP_LIST} _recomp_lines)
 set(_weak "/* generated from port/recomp.txt */\n")
