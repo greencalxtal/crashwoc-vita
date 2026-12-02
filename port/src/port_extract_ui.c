@@ -39,7 +39,6 @@ static uint32_t *g_fb[2], *g_px;
 static int g_back;
 static SceFontLibHandle g_lib;
 static SceFontHandle g_font;
-static int g_es; /* Spanish console */
 #define GLYPHS 256
 static struct glyph { uint8_t *px; short w, h, left, top, adv, known; } g_glyph[GLYPHS];
 
@@ -50,14 +49,12 @@ static int ui_open(void) {
     SceFontNewLibParams np;
     SceFontStyle style;
     unsigned int err = 0;
-    int i, idx, lang = -1;
+    int i, idx;
     SceAppUtilInitParam ip;
     SceAppUtilBootParam bp;
     memset(&ip, 0, sizeof(ip));
     memset(&bp, 0, sizeof(bp));
     sceAppUtilInit(&ip, &bp);
-    sceAppUtilSystemParamGetInt(SCE_SYSTEM_PARAM_ID_LANG, &lang);
-    g_es = lang == SCE_SYSTEM_PARAM_LANG_SPANISH;
     for (i = 0; i < 2; i++) {
         void *base = NULL;
         g_blk[i] = sceKernelAllocMemBlock("extract ui", SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW,
@@ -211,8 +208,6 @@ static unsigned message(const char *body, const char *keys, unsigned mask) {
     return hit;
 }
 
-#define TR(en, es) (g_es ? (es) : (en))
-
 static void quit(void) {
     port_log("extract: left by the player");
     sceKernelExitProcess(0);
@@ -248,36 +243,25 @@ static int find_image(struct ex_image *im, char *path, size_t size) {
 static const char *error_text(int rc) {
     switch (rc) {
     case -1:
-        return TR("The game files are not on this console yet.\n\n"
+        return ("The game files are not on this console yet.\n\n"
                   "Copy the image of your own USA disc (.iso or .ciso)\n"
-                  "to ux0:data/crashwoc/ and press X.",
-                  "Los archivos del juego aún no están en la consola.\n\n"
-                  "Copia la imagen de tu propio disco USA (.iso o .ciso)\n"
-                  "a ux0:data/crashwoc/ y pulsa X.");
+                  "to ux0:data/crashwoc/ and press X.");
     case EX_ERR_COMPRESSED:
-        return TR("The disc image is compressed (RVZ, WIA or GCZ).\n\n"
+        return ("The disc image is compressed (RVZ, WIA or GCZ).\n\n"
                   "Convert it to ISO in Dolphin: right click on the game,\n"
-                  "Convert File, format ISO. Then copy it here again.",
-                  "La imagen está comprimida (RVZ, WIA o GCZ).\n\n"
-                  "Conviértela a ISO en Dolphin: clic derecho en el juego,\n"
-                  "Convertir archivo, formato ISO. Luego cópiala otra vez.");
+                  "Convert File, format ISO. Then copy it here again.");
     case EX_ERR_NOT_GC:
-        return TR("This file is not a GameCube disc image.", "Este archivo no es una imagen de disco de GameCube.");
+        return ("This file is not a GameCube disc image.");
     case EX_ERR_WRONG_DISC:
-        return TR("This is another disc. The game needs the USA version\nof The Wrath of Cortex (GCBE7D).",
-                  "Es otro disco. Hace falta la versión USA de\nThe Wrath of Cortex (GCBE7D).");
+        return ("This is another disc. The game needs the USA version\nof The Wrath of Cortex (GCBE7D).");
     case EX_ERR_DAMAGED:
-        return TR("The disc image is damaged or incomplete.\nCopy it again, or make a new one from your disc.",
-                  "La imagen está dañada o incompleta.\nCópiala otra vez o créala de nuevo desde tu disco.");
+        return ("The disc image is damaged or incomplete.\nCopy it again, or make a new one from your disc.");
     case EX_ERR_WRITE:
-        return TR("The files could not be written.\nCheck the free space on ux0: and try again.",
-                  "No se han podido escribir los archivos.\nComprueba el espacio libre en ux0: y prueba otra vez.");
+        return ("The files could not be written.\nCheck the free space on ux0: and try again.");
     case EX_ERR_MANIFEST:
-        return TR("This installation is incomplete. Install crashwoc.vpk again.",
-                  "La instalación está incompleta. Instala otra vez crashwoc.vpk.");
+        return ("This installation is incomplete. Install crashwoc.vpk again.");
     default:
-        return TR("The disc image could not be read. Try again,\nor copy it to the console again.",
-                  "No se ha podido leer la imagen. Prueba otra vez\no cópiala de nuevo a la consola.");
+        return ("The disc image could not be read. Try again,\nor copy it to the console again.");
     }
 }
 
@@ -311,17 +295,16 @@ static int run(struct ex_image *im, const char *root, struct ex_state *out) {
         uint64_t done = j.st.done + (uint64_t)j.st.files * FILE_COST, el = sceKernelGetProcessTimeWide() - t0;
         int pct = (int)(done * 100 / all);
         frame_begin();
-        text(60, 150, C_TEXT, TR("Copying the game files from your disc image.\nThis is done only once.",
-                                 "Copiando los archivos del juego desde tu imagen.\nSolo se hace una vez."));
+        text(60, 150, C_TEXT, ("Copying the game files from your disc image.\nThis is done only once."));
         rect(60, 268, 840, 28, 0xFF4A3A30u);
         rect(62, 270, (int)(836 * done / all), 24, C_TITLE);
         if (done > (16u << 20) && el > 5000000) {
             unsigned left = (unsigned)((double)el / 1e6 * (double)(all - done) / (double)done);
-            snprintf(s, sizeof(s), TR("%d %%     %u:%02u left", "%d %%     quedan %u:%02u"), pct, left / 60, left % 60);
+            snprintf(s, sizeof(s), ("%d %%     %u:%02u left"), pct, left / 60, left % 60);
         } else snprintf(s, sizeof(s), "%d %%", pct);
         text(60, 340, C_TEXT, s);
-        text(60, 480, C_DIM, j.st.cancel ? TR("Stopping...", "Parando...")
-                                         : TR("O: stop (it continues the next time)", "O: parar (la próxima vez continúa)"));
+        text(60, 480, C_DIM, j.st.cancel ? ("Stopping...")
+                                         : ("O: stop (it continues the next time)"));
         frame_end();
         if (pressed() & SCE_CTRL_CIRCLE) j.st.cancel = 1;
         sceKernelDelayThread(100 * 1000);
@@ -371,11 +354,10 @@ void port_extract_vita(void) {
             uint64_t need = ex_space_needed(&im, root) + (32u << 20), max = 0, room = 0;
             if (sceAppMgrGetDevInfo("ux0:", &max, &room) >= 0 && room < need) {
                 port_log("extract: %llu bytes free, %llu needed", (unsigned long long)room, (unsigned long long)need);
-                snprintf(s, sizeof(s), TR("There is not enough free space on ux0:.\n\nNeeded: %u MB more.",
-                                          "No hay espacio libre suficiente en ux0:.\n\nHacen falta %u MB más."),
+                snprintf(s, sizeof(s), ("There is not enough free space on ux0:.\n\nNeeded: %u MB more."),
                          (unsigned)((need - room + 0xFFFFF) >> 20));
                 ex_close(&im);
-                b = message(s, TR("X: try again     O: leave", "X: probar otra vez     O: salir"),
+                b = message(s, ("X: try again     O: leave"),
                             SCE_CTRL_CROSS | SCE_CTRL_CIRCLE);
                 if (b & SCE_CTRL_CIRCLE) quit();
                 continue;
@@ -388,31 +370,25 @@ void port_extract_vita(void) {
             if (rc == EX_CANCELLED) quit();
             if (rc == EX_OK) break;
         }
-        b = message(error_text(rc), TR("X: try again     O: leave", "X: probar otra vez     O: salir"),
+        b = message(error_text(rc), ("X: try again     O: leave"),
                     SCE_CTRL_CROSS | SCE_CTRL_CIRCLE);
         if (b & SCE_CTRL_CIRCLE) quit();
     }
     if (st.bad || st.missing) {
-        snprintf(s, sizeof(s), TR("The disc image is not a good one:\n%d files are damaged and %d are missing.\n\n"
-                                  "The game may stop working at some point.\nBetter make a new image from your disc.",
-                                  "La imagen no es correcta:\n%d archivos están dañados y faltan %d.\n\n"
-                                  "El juego puede fallar en algún momento.\nEs mejor crear otra imagen desde tu disco."),
+        snprintf(s, sizeof(s), ("The disc image is not a good one:\n%d files are damaged and %d are missing.\n\n"
+                                  "The game may stop working at some point.\nBetter make a new image from your disc."),
                  st.bad, st.missing);
-        b = message(s, TR("X: play anyway     O: leave", "X: jugar igualmente     O: salir"),
+        b = message(s, ("X: play anyway     O: leave"),
                     SCE_CTRL_CROSS | SCE_CTRL_CIRCLE);
         if (b & SCE_CTRL_CIRCLE) quit(); /* the marker stays: asked again */
         unlink(marker);
     } else {
         unlink(marker);
         sceIoSync("ux0:", 0);
-        snprintf(s, sizeof(s), TR("All the game files are ready and checked.\n\n"
+        snprintf(s, sizeof(s), ("All the game files are ready and checked.\n\n"
                                   "The disc image is no longer needed on the console:\n%s\n"
-                                  "Delete it to free %u MB?",
-                                  "Los archivos del juego están listos y comprobados.\n\n"
-                                  "La imagen del disco ya no hace falta en la consola:\n%s\n"
-                                  "¿Borrarla para liberar %u MB?"), image, (unsigned)(im.file_size >> 20));
-        b = message(s, TR("X: keep it and play     Square: delete it and play",
-                          "X: conservarla y jugar     Cuadrado: borrarla y jugar"),
+                                  "Delete it to free %u MB?"), image, (unsigned)(im.file_size >> 20));
+        b = message(s, ("X: keep it and play     Square: delete it and play"),
                     SCE_CTRL_CROSS | SCE_CTRL_SQUARE);
         if (b & SCE_CTRL_SQUARE) {
             rc = unlink(image);
