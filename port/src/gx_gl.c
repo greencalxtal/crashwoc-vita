@@ -3078,7 +3078,7 @@ static int g_last_sm = -1;            /* static matrix set of the last static dr
  * g_bstate (version) and the frame's state list are unchanged */
 static u32 g_sd_ver;
 static int g_sd_st = -1, g_sd_slots[MAX_TEV];
-/* ---- CWOC_SGFOG=1 (default off): a static list (copied to GPU memory, drawn
+/* ---- CWOC_SGFOG (default 1, =0 off): a static list (copied to GPU memory, drawn
  * in model space) whose whole model-space box lies before the fog's start,
  * seen from the current position matrix, is drawn with the same shader
  * without fog. As CWOC_FXFOG: v_fog would be 0 at every vertex (the box
@@ -3087,9 +3087,9 @@ static int g_sd_st = -1, g_sd_slots[MAX_TEV];
  * Castle's opaque geometry is nearly all before the fog (without fog at all
  * only 3 % of its pixels change, and castle went 57.6 -> 59.4 fps).
  * Measured (2026-12-02, half precision, 2 passes): castle 57.56 -> 58.91
- * (124 of 579 fogged lists a frame pass the box test), with CWOC_FXFOG
- * 59.05; earth_mv +0.2, jungle_mv and hub_mv the same. The Vita's picture
- * identical (castle, jungle_mv, hub_mv, earth_mv, frame 2400; the PC has no
+ * (124 of 579 fogged lists a frame pass the box test), earth_mv +0.2,
+ * jungle_mv and hub_mv the same. The Vita's picture identical (frame 2400:
+ * castle 8 captures of 8, jungle_mv, hub_mv, earth_mv one each; the PC has no
  * static geometry copy). */
 static int g_sgfog = -1;
 static unsigned g_sgfog_n, g_sgfog_all;
@@ -3125,6 +3125,7 @@ static int sg_before_fog(const float *lo, const float *hi) {
     float range = g_bstate.fog_end - g_bstate.fog_start, inv, vz = m[2][3];
     int a;
     if (range == 0.0f) return 1; /* the shader's scale is 0 */
+    if (!(range > 0.0f)) return 0; /* reversed: the nearest point would decide */
     inv = 1.0f / range;
     for (a = 0; a < 3; a++) { /* the lowest view z over the box (the farthest point) */
         float l = m[2][a] * lo[a], h = m[2][a] * hi[a];
@@ -3161,7 +3162,7 @@ static void record_draw_static(u32 first, u32 n, int page, int vmin, const float
     }
     g_sg_lists++;
     sh = nodisc_variant(g_bshader, slots, vmin);
-    if (g_sgfog < 0) g_sgfog = getenv("CWOC_SGFOG") && getenv("CWOC_SGFOG")[0] == '1';
+    if (g_sgfog < 0) g_sgfog = !(getenv("CWOC_SGFOG") && getenv("CWOC_SGFOG")[0] == '0');
     if (g_sgfog && gx.fog_type) {
         static u32 f0;
         if (g_frame - f0 >= 600) {
@@ -5286,9 +5287,11 @@ static int fxh_big(const GLVertex *dst, int nq) {
  * same pixels, a few fragment instructions fewer. The CPU checks z with a
  * margin (its rounding against the GPU's). g_nofog_n counts the batch's
  * vertices proven so; the batch takes g_bnofog only if they are all of it.
- * Measured (2026-12-01, half precision): castle +0.45 and +0.52 fps (2 and 3
- * passes), hub_mv and earth_mv the same; the Vita's picture identical (castle,
- * earth_mv, frame 2400) as the PC's (10 scenes). */
+ * Measured (half precision): castle +0.45, +0.52 and -0.04 fps in three
+ * batches, hub_mv, jungle_mv and earth_mv the same. Off: on the Vita castle's
+ * frame 2400 came out different in 2 of 7 captures with it (5 and 1142
+ * pixels, 1 level), in none of 16 without it (8 with CWOC_SGFOG alone, 8
+ * plain); cause not found. The PC's picture is identical (10 scenes). */
 static int g_fxfog = -1;
 static unsigned g_fxfog_q, g_fxfog_all;
 static int fxfog_clear(const GLVertex *v, int n) {
