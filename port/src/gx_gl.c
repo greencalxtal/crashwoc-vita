@@ -492,6 +492,7 @@ typedef struct ShaderEntry_s {
      * values atest_ref (uniforms, not in the key) */
     int atest_drop, atest_lo, atest_ref;
     struct ShaderEntry_s *nodisc; /* the same shader without the alpha test */
+    struct ShaderEntry_s *nofog;  /* the same shader without fog (fog_free_variant) */
 } ShaderEntry;
 
 #define MAX_SHADERS 256
@@ -987,6 +988,7 @@ static ShaderEntry *get_shader_inner(void) {
     e->uset = 0;
     e->atest_drop = -1;
     e->nodisc = NULL;
+    e->nofog = NULL;
     return e;
 }
 
@@ -3076,7 +3078,62 @@ static int g_last_sm = -1;            /* static matrix set of the last static dr
  * g_bstate (version) and the frame's state list are unchanged */
 static u32 g_sd_ver;
 static int g_sd_st = -1, g_sd_slots[MAX_TEV];
-static void record_draw_static(u32 first, u32 n, int page, int vmin) {
+/* ---- CWOC_SGFOG=1 (default off): a static list (copied to GPU memory, drawn
+ * in model space) whose whole model-space box lies before the fog's start,
+ * seen from the current position matrix, is drawn with the same shader
+ * without fog. As CWOC_FXFOG: v_fog would be 0 at every vertex (the box
+ * holds them all, the CPU's z keeps a margin), so mix(colour, fog, 0) is the
+ * colour and every pixel is the same; the fragment shader loses the mix.
+ * Castle's opaque geometry is nearly all before the fog (without fog at all
+ * only 3 % of its pixels change, and castle went 57.6 -> 59.4 fps).
+ * Measured (2026-12-02, half precision, 2 passes): castle 57.56 -> 58.91
+ * (124 of 579 fogged lists a frame pass the box test), with CWOC_FXFOG
+ * 59.05; earth_mv +0.2, jungle_mv and hub_mv the same. The Vita's picture
+ * identical (castle, jungle_mv, hub_mv, earth_mv, frame 2400; the PC has no
+ * static geometry copy). */
+static int g_sgfog = -1;
+static unsigned g_sgfog_n, g_sgfog_all;
+/* s without fog, for gx's current state (s must be gx's shader, as the key
+ * check makes sure, or its nodisc variant) */
+static ShaderEntry *fog_free_variant(ShaderEntry *s) {
+    u32 key[8];
+    int ft, nd;
+    if (!s || !(s->key[0] & (1u << 14))) return s;
+    if (s->nofog) return s->nofog;
+    nd = (s->key[0] >> 25) & 1;
+    g_nodisc_gen = nd;
+    build_key(key);
+    if (memcmp(key, s->key, sizeof(key))) {
+        g_nodisc_gen = 0;
+        return s;
+    }
+    ft = gx.fog_type;
+    gx.fog_type = 0;
+    s->nofog = get_shader_inner();
+    gx.fog_type = ft;
+    g_nodisc_gen = 0;
+    if (s->nofog == &g_shaders[0] && s != &g_shaders[0]) { /* cache full */
+        s->nofog = NULL;
+        return s;
+    }
+    return s->nofog;
+}
+/* 1: every point of the box [lo, hi] has v_fog = 0 under the current matrix */
+static int sg_before_fog(const float *lo, const float *hi) {
+    const float (*m)[4] = gx.posmtx[gx.cur_posmtx];
+    /* the fog uniforms are the batch state's (set_uniforms) */
+    float range = g_bstate.fog_end - g_bstate.fog_start, inv, vz = m[2][3];
+    int a;
+    if (range == 0.0f) return 1; /* the shader's scale is 0 */
+    inv = 1.0f / range;
+    for (a = 0; a < 3; a++) { /* the lowest view z over the box (the farthest point) */
+        float l = m[2][a] * lo[a], h = m[2][a] * hi[a];
+        vz += l < h ? l : h;
+    }
+    return (-vz - g_bstate.fog_start) * inv < -1e-3f;
+}
+
+static void record_draw_static(u32 first, u32 n, int page, int vmin, const float *lo, const float *hi) {
     RFrame *fr;
     ShaderEntry *sh;
     const float (*m)[4] = gx.posmtx[gx.cur_posmtx];
@@ -3104,6 +3161,22 @@ static void record_draw_static(u32 first, u32 n, int page, int vmin) {
     }
     g_sg_lists++;
     sh = nodisc_variant(g_bshader, slots, vmin);
+    if (g_sgfog < 0) g_sgfog = getenv("CWOC_SGFOG") && getenv("CWOC_SGFOG")[0] == '1';
+    if (g_sgfog && gx.fog_type) {
+        static u32 f0;
+        if (g_frame - f0 >= 600) {
+            if (f0) port_log("sgfog: %.1f of %.1f fogged static lists a frame without fog", g_sgfog_n / (double)(g_frame - f0),
+                             g_sgfog_all / (double)(g_frame - f0));
+            g_sgfog_n = g_sgfog_all = 0;
+            f0 = g_frame;
+        }
+        g_sgfog_all++;
+        if (sg_before_fog(lo, hi)) {
+            ShaderEntry *nf = fog_free_variant(sh);
+            g_sgfog_n += nf != sh;
+            sh = nf;
+        }
+    }
     if (g_ncmd > g_npub_local) { /* the previous command is still unpublished: merge? */
         RCmd *p = &fr->cmd[g_ncmd - 1];
         if (p->type == CMD_DRAW_STATIC && p->u.sdraw.sh == sh && p->u.sdraw.st == g_nst - 1 &&
@@ -5479,6 +5552,7 @@ typedef struct {
     /* static geometry copy: 0 not tried, 1 in GPU memory, 2 not possible */
     u8 sg_state;
     u8 sg_amin;  /* lowest vertex alpha of the copied range (nodisc_variant) */
+    float sg_lo[3], sg_hi[3]; /* model-space box of the copied range (CWOC_SGFOG) */
     u16 sg_page;
     u32 sg_first;      /* first index in the index arena */
     const void *sg_vl; /* vertex array it was made from */
@@ -5590,9 +5664,16 @@ static int sg_make(IdxCache *c, const PortGSVertex *vl) {
     if (g_sg_in + n > g_sg_icap) goto full;
     d = g_sg_v + (size_t)g_sg_page * SG_PAGE_VERTS + g_sg_pv;
     c->sg_amin = 255;
+    for (j = 0; j < 3; j++) { c->sg_lo[j] = 1e30f; c->sg_hi[j] = -1e30f; }
     for (j = 0; j < range; j++, d++, sv++) {
         u32 cl = sv->diffuse;
+        const float *pp = &sv->x;
+        int a;
         if ((u8)cl < c->sg_amin) c->sg_amin = (u8)cl;
+        for (a = 0; a < 3; a++) {
+            if (pp[a] < c->sg_lo[a]) c->sg_lo[a] = pp[a];
+            if (pp[a] > c->sg_hi[a]) c->sg_hi[a] = pp[a];
+        }
         memcpy(d->pos, &sv->x, 24); /* pos + nrm, model space */
         d->clr[0] = (u8)(cl >> 24);
         d->clr[1] = (u8)(cl >> 16);
@@ -5686,7 +5767,7 @@ static int draw_indexed_range(int strips, const short *idx, u32 count, const Por
                     if (ok) {
                         ds_mark(1);
                         batch_emit(); /* draw order: the pending batch goes first */
-                        record_draw_static(c->sg_first, c->nitot, c->sg_page, c->sg_amin);
+                        record_draw_static(c->sg_first, c->nitot, c->sg_page, c->sg_amin, c->sg_lo, c->sg_hi);
                         port_gx_stats_draw((int)c->range);
                         g_idxc_hit++;
                         ds_mark(2);
