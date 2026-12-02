@@ -340,8 +340,8 @@ if(PORT_VITA)
   # palette PNGs, and template.xml
   set(CWOC_LIVEAREA_DIR "" CACHE PATH "folder with the LiveArea bubble images")
   # list of good game files, checked by the extraction on the console
-  # (port_extract.c); the PC extractor embeds the same one
-  set(CWOC_VPK_FILES FILE "${CMAKE_CURRENT_SOURCE_DIR}/../extractor/manifest.csv" manifest.csv)
+  # (port_extract.c)
+  set(CWOC_VPK_FILES FILE "${CMAKE_CURRENT_SOURCE_DIR}/../data/manifest.csv" manifest.csv)
   if(CWOC_LIVEAREA_DIR AND EXISTS "${CWOC_LIVEAREA_DIR}/icon0.png")
     list(APPEND CWOC_VPK_FILES FILE "${CWOC_LIVEAREA_DIR}/icon0.png" sce_sys/icon0.png)
     if(EXISTS "${CWOC_LIVEAREA_DIR}/pic0.png") # 960x544 shown while the game starts

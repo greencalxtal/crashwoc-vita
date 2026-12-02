@@ -48,6 +48,7 @@ the pixels change by one colour level out of 255, fewer than 0.1 % by two).
 | Idea | Notes | Effort |
 |---|---|---|
 | In-game installer | Copy the disc image to `ux0:data/crashwoc/`; the game extracts and verifies the files the first time it starts, so no PC tool is needed. Needs ~2.4 GB free while installing (0.9 GB after deleting the image) | medium |
+| Web extractor (WebAssembly) | A page that copies the files out of your own disc image, all in your browser (nothing is uploaded). Reuses the Go code kept in the `archive/extractor` branch. Open questions: RVZ images (decoding, or convert to ISO first), and where the files go (a ZIP download, since browsers cannot write folders freely) | medium |
 | *Crash Blast* (GBA minigame) | See below | medium–high |
 | Release with LiveArea art | Bubble, background and startup image in the released VPK | low |
 

@@ -9,8 +9,6 @@ from it.
 
 [Releases](../../releases) · [Building](docs/BUILDING.md) · [Developing](docs/DEVELOPING.md)
 
-![Installer screen](docs/images/extractor-en-1.png)
-
 ## Status: beta (v0.2.0-beta)
 
 The whole game can be played: hub, levels, bonus rounds, bosses, vehicles,
@@ -79,13 +77,6 @@ Reports are welcome. See [Reporting problems](#reporting-problems).
    checks every one. If you stop, it continues next time. At the end you choose
    whether to delete the disc image.
 
-### Extracting on a PC (optional)
-
-Use this if the Vita has little free space. Download the PC extractor from the
-[v0.1.0-beta release](../../releases/tag/v0.1.0-beta) (for Windows, Linux or
-macOS). It copies the game files from your image into a `crashwoc` folder. Copy
-that folder to `ux0:data/` on the Vita.
-
 ## Controls
 
 | Vita | Game |
@@ -151,6 +142,6 @@ GameCube graphics (GX) are emulated on OpenGL ES through vitaGL. See
 This is an unofficial fan project, not affiliated with or endorsed by
 Activision, Traveller's Tales, Nintendo or Sony. *Crash Bandicoot* is a
 trademark of its owners. No game files are included: you must own the game
-and use your own disc. The port's own code (`port/`, `extractor/`, `scripts/`)
+and use your own disc. The port's own code (`port/`, `scripts/`, `docs/`)
 is under the MIT license (see [LICENSE](LICENSE)); the decompilation is not part
 of this repository.

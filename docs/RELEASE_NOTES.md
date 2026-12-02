@@ -13,8 +13,8 @@ Second beta of the PS Vita port.
 
 No game files are included: you need your own GameCube disc (USA, `GCBE7D`).
 
-The PC extractors are not part of this release. Use the ones from
-[v0.1.0-beta](../../releases/tag/v0.1.0-beta).
+There is no PC extractor any more: the game copies the files from your
+disc image itself (see the README).
 
 ### Highlights
 

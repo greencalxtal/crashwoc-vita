@@ -56,27 +56,14 @@ without a Vita; see [DEVELOPING.md](DEVELOPING.md)):
 CWOC_DATA=/path/to/crashwoc/files ./build-pc/crashwoc
 ```
 
-## The extractor
+## The disc files
 
-```sh
-cd extractor
-GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -H windowsgui" -o ../dist/crashwoc-extract.exe .
-GOOS=linux   GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o ../dist/crashwoc-extract-linux .
-GOOS=darwin  GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o ../dist/crashwoc-extract-macos .
-```
-
-On Windows the extractor is a small window (plain Win32, no cgo:
-`gui_windows.go`, `dialogs_windows.go`); with two or more arguments it runs
-in the console instead. `rsrc_windows_amd64.syso` holds the icon, the
-Common Controls 6 / DPI manifest and the version info, built from
-`extractor/winres/` with
-`llvm-windres --target=pe-x86-64 -O coff -i app.rc -o ../rsrc_windows_amd64.syso`.
-
-`extractor/manifest.csv` lists the file names, sizes and SHA-256 of a good USA
-dump (no game data) to verify what is extracted. The VPK carries it too: the
-game extracts the files itself on its first start (`port/src/port_extract.c`,
+`data/manifest.csv` lists the file names, sizes and SHA-256 of a good USA
+dump (no game data). The VPK carries it: the game copies the files out of
+the player's disc image itself on its first start (`port/src/port_extract.c`,
 screen in `port_extract_ui.c`). `scripts/test_extract.py` tests that code on
-the PC with your own game files.
+the PC with your own game files. The PC extractor (Go) is kept in the
+`archive/extractor` branch.
 
 ## Changing the decompiled code
 

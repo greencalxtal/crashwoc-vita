@@ -38,7 +38,7 @@ content. Issues containing them will be removed.
 ## Where did it happen?
 
 - **Level:** <!-- hub and level name, e.g. Earth Crisis, level 5 / Coco bonus castle / final boss -->
-- **Problem type:** <!-- crash/freeze, graphics glitch, low framerate, audio/FMV, controls, gameplay/progress, save data, extractor tool (.exe), other -->
+- **Problem type:** <!-- crash/freeze, graphics glitch, low framerate, audio/FMV, controls, gameplay/progress, save data, other -->
 
 ## What happened?
 

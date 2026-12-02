@@ -20,6 +20,6 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-This license covers the port's own code (port/, extractor/, scripts/, docs/).
+This license covers the port's own code (port/, scripts/, docs/).
 It does not cover the Crash Bandicoot: The Wrath of Cortex decompilation
 (downloaded separately by scripts/setup_decomp.sh) nor any game data.

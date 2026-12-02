@@ -93,7 +93,7 @@ def main():
     a = ap.parse_args()
     w = a.work or Path(tempfile.mkdtemp(prefix="cwoc-extract-"))
     w.mkdir(parents=True, exist_ok=True)
-    exe, man = w / "ex", here / "extractor/manifest.csv"
+    exe, man = w / "ex", here / "data/manifest.csv"
     subprocess.run(["gcc", "-std=gnu99", "-fsigned-char", "-O2", "-Wall", "-Wextra", "-g", "-fsanitize=address,undefined",
                     "-DEX_TEST", f"-I{here}/port/include", f"{here}/port/src/port_extract.c", "-o", exe], check=True)
     iso, ciso = w / "game.iso", w / "game.ciso"

@@ -1,6 +1,6 @@
 /* Copies the game files out of the player's own disc image (USA, GCBE7D):
- * plain .iso / .gcm (NKit .iso too) and .ciso. Same checks as the PC tool
- * (extractor/main.go). Portable: scripts/test_extract.py runs it on the PC. */
+ * plain .iso / .gcm (NKit .iso too) and .ciso. Portable: scripts/test_extract.py
+ * runs it on the PC. */
 #include "port_extract.h"
 #include <errno.h>
 #include <fcntl.h>
