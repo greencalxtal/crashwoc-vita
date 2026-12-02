@@ -6,18 +6,36 @@ effort is a rough guess (low / medium / high).
 ## Performance
 
 The goal is **60 fps on a stock Vita (444 MHz, no overclock) in every level**.
-Today most scenes run at 55–60 fps and the busiest (*Castle*) around 50.
+Measured on 2026-12-02 (the benchmark scenes, 2 runs each): *Castle* 59.0 fps,
+*Jungle*, *Earth* and the hub 59.6–59.7. One run of six more levels at full 3D
+resolution (no dynamic resolution) gave 50–60 fps; the slowest wait on the
+CPU, others on the GPU. A fixed 60 fps in the heaviest levels is not certain.
+
+Steps, in order:
+
+1. **Measure every level.** One table with the frame rate of each level and
+   what holds it back (game thread, render thread or GPU). So far only the
+   benchmark scenes have been measured with care.
+2. **Profile the slowest ones** with the tools in the repository
+   (`CWOC_PCPROF`, `CWOC_PPCPROF`, `CWOC_GPUPROF`).
+3. **Work on what several levels share**, starting with the table below.
+4. **New shader starter set.** The current one was made for full-precision
+   shaders, so effects compile the first time they show up.
 
 | Idea | What it gives | Effort |
 |---|---|---|
-| Cheaper particles in *Castle* | The candle glows fill ~4 million pixels a frame (~6 ms of GPU): the main thing between *Castle* and 60 fps | medium |
-| Half-precision maths in the shaders | Less GPU time per pixel, only where the picture stays the same | medium |
+| Cheaper material pass on the game thread | Preparing the draws takes 9–12 ms a frame in the heaviest level measured: the main thing between it and 60 fps | high |
+| Game logic on a spare core | Part of the game thread's work on core 2, or core 3 with the optional CapUnlocker plugin | high |
+| More geometry drawn without fog | Static meshes before the fog already skip it (*Castle* +2 fps); smaller boxes or other kinds of draws could follow | medium |
+| Cheaper particles in *Castle* | The candle glows are still the dearest draw of the frame on the GPU | medium |
 | Fewer GPU passes per frame | Count the passes and draws of each frame and merge or drop the ones not needed | medium |
-| Game logic on a spare core | The busiest levels (*Jungle*, *Earth*) wait on the game thread; part of its work could run on core 2, or core 3 with the optional CapUnlocker plugin | high |
 | The rest of the translated code in native C | ~1 ms a frame still runs through the PowerPC translator; each function is only switched when the game behaves exactly the same | medium |
-| Native compressed textures | GameCube textures kept compressed on the Vita too: less memory and shorter loads | medium |
+| Native compressed textures | Less memory and shorter loads; only where the picture stays the same | medium |
 | Fresher shader starter set | Fewer one-time hitches the first time an effect shows up | low |
 | No hitch when saving | Saving takes two frames of ~110 ms | low |
+
+Done: half-precision fragment shaders (*Castle* 50.3 → 57.5 fps; about 5 % of
+the pixels change by one colour level out of 255, fewer than 0.1 % by two).
 
 ## Fixes
 
