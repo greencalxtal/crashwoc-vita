@@ -39,7 +39,7 @@ def fmt(v, nd=1):
 
 
 def table(res, names):
-    out = ["| escena | pasadas | fps (rango) | ms/frame | hilo juego: mtlrender / verts / logic / ticks | hilo render: ocupado / rt_xf | CPU0 / CPU1 % | tirones >100 ms |",
+    out = ["| scene | passes | fps (range) | ms/frame | game thread: mtlrender / verts / logic / ticks | render thread: busy / rt_xf | CPU0 / CPU1 % | hitches >100 ms |",
            "|---|---|---|---|---|---|---|---|"]
     for n in names:
         runs = res.get(n)
@@ -56,7 +56,7 @@ def table(res, names):
 
 
 def compare(a, b, names):
-    out = ["| escena | fps antes | fps después | Δ fps | ms/frame antes → después |", "|---|---|---|---|---|"]
+    out = ["| scene | fps before | fps after | Δ fps | ms/frame before → after |", "|---|---|---|---|---|"]
     for n in names:
         if n not in a or n not in b:
             continue

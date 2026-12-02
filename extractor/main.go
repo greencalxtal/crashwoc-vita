@@ -153,8 +153,7 @@ func openDisc(path string) (disc, error) {
 		return openCISO(f)
 	case bytes.Equal(magic, []byte("RVZ\x01")), bytes.Equal(magic, []byte("WIA\x01")),
 		binary.LittleEndian.Uint32(magic) == 0xB10BC001:
-		return nil, errors.New("this is a compressed Dolphin image (RVZ/WIA/GCZ). Convert it to ISO in Dolphin: right click the game > Convert File... > Format: ISO.\n" +
-			"   Es una imagen comprimida de Dolphin (RVZ/WIA/GCZ). Conviertela a ISO en Dolphin: clic derecho > Convertir archivo... > Formato: ISO.")
+		return nil, errors.New("this is a compressed Dolphin image (RVZ/WIA/GCZ). Convert it to ISO in Dolphin: right click the game > Convert File... > Format: ISO.")
 	}
 	return &plainDisc{f, st.Size()}, nil
 }
@@ -175,7 +174,7 @@ func readFST(d disc) (id string, rev byte, files []fstFile, err error) {
 		return
 	}
 	if be32(hdr[0x1C:]) != 0xC2339F3D {
-		err = errors.New("not a GameCube disc image / no es una imagen de disco de GameCube")
+		err = errors.New("not a GameCube disc image")
 		return
 	}
 	id = string(hdr[0:6])
@@ -183,7 +182,7 @@ func readFST(d disc) (id string, rev byte, files []fstFile, err error) {
 	fstOff := int64(be32(hdr[0x424:]))
 	fstSize := int64(be32(hdr[0x428:]))
 	if fstSize < 12 || fstSize > 64<<20 || fstOff+fstSize > d.Size() {
-		err = errors.New("damaged file table (FST) / tabla de archivos danada")
+		err = errors.New("damaged file table (FST)")
 		return
 	}
 	fst := make([]byte, fstSize)
@@ -192,7 +191,7 @@ func readFST(d disc) (id string, rev byte, files []fstFile, err error) {
 	}
 	n := int(be32(fst[8:]))
 	if n <= 0 || n*12 > len(fst) {
-		err = errors.New("damaged file table (FST) / tabla de archivos danada")
+		err = errors.New("damaged file table (FST)")
 		return
 	}
 	names := fst[n*12:]
@@ -233,7 +232,7 @@ func readFST(d disc) (id string, rev byte, files []fstFile, err error) {
 		}
 		f := fstFile{p, int64(be32(e[4:])), int64(be32(e[8:]))}
 		if f.offset+f.size > d.Size() {
-			err = fmt.Errorf("file %s lies past the end of the image: incomplete dump? / el archivo queda fuera de la imagen: volcado incompleto?", p)
+			err = fmt.Errorf("file %s lies past the end of the image: incomplete dump?", p)
 			return
 		}
 		files = append(files, f)
@@ -245,7 +244,7 @@ func readFST(d disc) (id string, rev byte, files []fstFile, err error) {
 
 func waitEnter(interactive bool) {
 	if interactive {
-		fmt.Print("\nPress Enter to close / Pulsa Enter para cerrar...")
+		fmt.Print("\nPress Enter to close...")
 		bufio.NewReader(os.Stdin).ReadString('\n')
 	}
 }
@@ -304,7 +303,7 @@ func openAndCheck(img string) (disc, string, byte, []fstFile, error) {
 		return nil, "", 0, nil, err
 	}
 	if id != "GCBE7D" {
-		return nil, id, rev, nil, fmt.Errorf("this port needs the USA version (GCBE7D), this disc is %s.\nEste port necesita la version USA (GCBE7D); este disco es %s.", id, id)
+		return nil, id, rev, nil, fmt.Errorf("this port needs the USA version (GCBE7D), this disc is %s.", id)
 	}
 	return d, id, rev, files, nil
 }
@@ -408,7 +407,7 @@ func main() {
 		return
 	}
 	fmt.Printf("Crash Bandicoot: The Wrath of Cortex - PS Vita data extractor %s\n", version)
-	fmt.Println("Uses YOUR OWN GameCube disc (USA, GCBE7D) / Usa TU PROPIO disco de GameCube (USA, GCBE7D)")
+	fmt.Println("Uses YOUR OWN GameCube disc (USA, GCBE7D)")
 	fmt.Println()
 	exeDir := "."
 	if exe, err := os.Executable(); err == nil {
@@ -418,12 +417,12 @@ func main() {
 	if len(args) >= 1 {
 		img = args[0]
 	} else {
-		fmt.Print("Drag the disc image (.iso / .nkit.iso / .ciso) here and press Enter\nArrastra aqui la imagen del disco y pulsa Enter:\n> ")
+		fmt.Print("Drag the disc image (.iso / .nkit.iso / .ciso) here and press Enter:\n> ")
 		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 		img = strings.Trim(strings.TrimSpace(line), "\"'")
 	}
 	if img == "" {
-		fail(interactive, "no image given / no se indico ninguna imagen")
+		fail(interactive, "no image given")
 	}
 	out := filepath.Join(exeDir, "crashwoc-vita-data")
 	if len(args) >= 2 {
@@ -443,14 +442,13 @@ func main() {
 	fmt.Printf("Disc / Disco: %s (revision %d), %d files\n\n", res.id, res.rev, res.files)
 	if res.bad > 0 || res.missing > 0 {
 		fmt.Printf("WARNING: %d files differ and %d are missing compared to a good USA dump.\n", res.bad, res.missing)
-		fmt.Printf("AVISO: %d archivos no coinciden y faltan %d respecto a un volcado USA correcto.\n", res.bad, res.missing)
-		fmt.Println("The game may crash. Check your dump. / El juego puede fallar. Revisa tu volcado.")
+		fmt.Printf("WARNING: %d files do not match and %d are missing compared to a correct USA dump.\n", res.bad, res.missing)
+		fmt.Println("The game may crash. Check your dump.")
 	} else {
-		fmt.Println("All files verified OK / Todos los archivos verificados OK")
+		fmt.Println("All files verified OK")
 	}
 	fmt.Printf("\nDone / Listo: %s\n\n", res.dest)
 	fmt.Println("Copy the \"crashwoc\" folder to ux0:data/ on your Vita (ux0:data/crashwoc/files/...).")
-	fmt.Println("Copia la carpeta \"crashwoc\" a ux0:data/ en tu Vita (ux0:data/crashwoc/files/...).")
 	waitEnter(interactive)
 }
 

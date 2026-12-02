@@ -103,7 +103,7 @@ func pickFile(title string) string {
 	buf := make([]uint16, 32768)
 	ofn := openFileNameW{
 		hwndOwner:    consoleWindow(),
-		lpstrFilter:  filterString("GameCube disc image (*.iso, *.gcm, *.ciso)", "*.iso;*.gcm;*.ciso", "All files / Todos los archivos (*.*)", "*.*"),
+		lpstrFilter:  filterString("GameCube disc image (*.iso, *.gcm, *.ciso)", "*.iso;*.gcm;*.ciso", "All files (*.*)", "*.*"),
 		nFilterIndex: 1,
 		lpstrFile:    &buf[0],
 		nMaxFile:     uint32(len(buf)),

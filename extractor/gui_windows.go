@@ -49,7 +49,6 @@ var (
 	procGetModuleHandleW    = kernel32.NewProc("GetModuleHandleW")
 	procAttachConsole       = kernel32.NewProc("AttachConsole")
 	procGetStdHandle        = kernel32.NewProc("GetStdHandle")
-	procGetUserDefaultUILng = kernel32.NewProc("GetUserDefaultUILanguage")
 	procGetLogicalDrives    = kernel32.NewProc("GetLogicalDrives")
 	procGetDiskFreeSpaceExW = kernel32.NewProc("GetDiskFreeSpaceExW")
 )
@@ -133,7 +132,6 @@ var gui struct {
 	progress, status            uintptr
 	font, bold                  uintptr
 	dpi                         int
-	es                          bool
 	busy                        bool
 	pcDir                       string
 	mu                          sync.Mutex
@@ -141,13 +139,6 @@ var gui struct {
 	result                      *extractResult
 	err                         error
 	toVita                      bool
-}
-
-func tr(en, es string) string {
-	if gui.es {
-		return es
-	}
-	return en
 }
 
 func px(v int) uintptr { return uintptr(v * gui.dpi / 96) }
@@ -244,16 +235,14 @@ func refreshDest() {
 	if checked(gui.vita) {
 		if d := findVitaDrive(); d != "" {
 			setText(gui.dstEdit, d)
-			setStatus(tr("PS Vita found at "+d+" — press Extract.", "PS Vita encontrada en "+d+": pulsa Extraer."))
+			setStatus("PS Vita found at "+d+" — press Extract.")
 		} else {
 			setText(gui.dstEdit, "")
-			setStatus(tr("Connect the Vita: in VitaShell press START > USB connection, plug the cable, then press Browse… and pick its drive.",
-				"Conecta la Vita: en VitaShell pulsa START > Conexión USB, conecta el cable y pulsa Examinar… para elegir su unidad."))
+			setStatus("Connect the Vita: in VitaShell press START > USB connection, plug the cable, then press Browse… and pick its drive.")
 		}
 	} else {
 		setText(gui.dstEdit, gui.pcDir)
-		setStatus(tr("The files will be saved in this folder; then copy the \"crashwoc\" folder to ux0:data/ on the Vita.",
-			"Los archivos se guardarán en esta carpeta; después copia la carpeta \"crashwoc\" a ux0:data/ en la Vita."))
+		setStatus("The files will be saved in this folder; then copy the \"crashwoc\" folder to ux0:data/ on the Vita.")
 	}
 }
 
@@ -270,32 +259,30 @@ func startExtract() {
 	img := strings.Trim(strings.TrimSpace(getText(gui.imgEdit)), "\"")
 	dst := strings.Trim(strings.TrimSpace(getText(gui.dstEdit)), "\"")
 	if img == "" {
-		showInfo("Crash WOC", tr("Choose your disc image first (step 1).", "Primero elige tu imagen del disco (paso 1)."))
+		showInfo("Crash WOC", "Choose your disc image first (step 1).")
 		return
 	}
 	if dst == "" {
-		showInfo("Crash WOC", tr("Choose where to put the files (step 2).", "Elige dónde poner los archivos (paso 2)."))
+		showInfo("Crash WOC", "Choose where to put the files (step 2).")
 		return
 	}
 	gui.toVita = checked(gui.vita)
 	out := dst
 	if gui.toVita {
 		if !looksLikeVita(dst) {
-			if askYesNoCancel("Crash WOC", tr("This does not look like a Vita memory card (no app and data folders). Write there anyway?",
-				"Esto no parece la memoria de una Vita (no tiene las carpetas app y data). ¿Escribir ahí de todos modos?")) != 1 {
+			if askYesNoCancel("Crash WOC", "This does not look like a Vita memory card (no app and data folders). Write there anyway?") != 1 {
 				return
 			}
 		}
 		out = filepath.Join(dst, "data")
 	}
 	if free := freeBytes(dst); free >= 0 && free < gameDataSize()+(16<<20) {
-		showInfo("Crash WOC", tr(fmt.Sprintf("Not enough free space: about %d MB are needed.", gameDataSize()>>20),
-			fmt.Sprintf("No hay espacio suficiente: se necesitan unos %d MB.", gameDataSize()>>20)))
+		showInfo("Crash WOC", fmt.Sprintf("Not enough free space: about %d MB are needed.", gameDataSize()>>20))
 		return
 	}
 	setBusy(true)
 	procSendMessageW.Call(gui.progress, pbmSetPos, 0, 0)
-	setStatus(tr("Checking the disc…", "Revisando el disco…"))
+	setStatus("Checking the disc…")
 	go func() {
 		lastPct := -1
 		res, err := extractGame(img, out, func(done, total int64) {
@@ -318,21 +305,18 @@ func finish() {
 	setBusy(false)
 	if err != nil {
 		procSendMessageW.Call(gui.progress, pbmSetPos, 0, 0)
-		setStatus(tr("Error: ", "Error: ") + err.Error())
+		setStatus("Error: " + err.Error())
 		showInfo("Crash WOC", err.Error())
 		return
 	}
 	procSendMessageW.Call(gui.progress, pbmSetPos, 100, 0)
 	var msg string
 	if res.bad > 0 || res.missing > 0 {
-		msg = tr(fmt.Sprintf("Done, but %d files differ and %d are missing compared to a good USA dump. The game may crash: check your dump.", res.bad, res.missing),
-			fmt.Sprintf("Terminado, pero %d archivos no coinciden y faltan %d respecto a un volcado USA correcto. El juego puede fallar: revisa tu volcado.", res.bad, res.missing))
+		msg = fmt.Sprintf("Done, but %d files differ and %d are missing compared to a good USA dump. The game may crash: check your dump.", res.bad, res.missing)
 	} else if gui.toVita {
-		msg = tr("Done! All "+fmt.Sprint(res.files)+" files verified and copied to the Vita (ux0:data/crashwoc).\nClose the USB connection in VitaShell and install crashwoc.vpk.",
-			"¡Listo! Los "+fmt.Sprint(res.files)+" archivos están verificados y copiados en la Vita (ux0:data/crashwoc).\nCierra la conexión USB en VitaShell e instala crashwoc.vpk.")
+		msg = "Done! All "+fmt.Sprint(res.files)+" files verified and copied to the Vita (ux0:data/crashwoc).\nClose the USB connection in VitaShell and install crashwoc.vpk."
 	} else {
-		msg = tr("Done! All "+fmt.Sprint(res.files)+" files verified.\nCopy the folder "+res.dest+" to ux0:data/ on the Vita, then install crashwoc.vpk.",
-			"¡Listo! Los "+fmt.Sprint(res.files)+" archivos están verificados.\nCopia la carpeta "+res.dest+" a ux0:data/ en la Vita e instala crashwoc.vpk.")
+		msg = "Done! All "+fmt.Sprint(res.files)+" files verified.\nCopy the folder "+res.dest+" to ux0:data/ on the Vita, then install crashwoc.vpk."
 	}
 	setStatus(msg)
 	showInfo("Crash WOC", msg)
@@ -347,13 +331,13 @@ func wndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		}
 		switch id {
 		case idImgBtn:
-			if p := pickFile(tr("Choose your GameCube disc image (USA, GCBE7D)", "Elige tu imagen del disco de GameCube (USA, GCBE7D)")); p != "" {
+			if p := pickFile("Choose your GameCube disc image (USA, GCBE7D)"); p != "" {
 				setText(gui.imgEdit, p)
 			}
 		case idDstBtn:
-			title := tr("Choose where to save the files", "Elige dónde guardar los archivos")
+			title := "Choose where to save the files"
 			if checked(gui.vita) {
-				title = tr("Choose the PS Vita drive (ux0)", "Elige la unidad de la PS Vita (ux0)")
+				title = "Choose the PS Vita drive (ux0)"
 			}
 			if p := pickFolder(title); p != "" {
 				setText(gui.dstEdit, p)
@@ -373,13 +357,13 @@ func wndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		return 0
 	case msgProgress:
 		procSendMessageW.Call(gui.progress, pbmSetPos, wParam, 0)
-		setStatus(tr(fmt.Sprintf("Extracting and verifying… %d%%", wParam), fmt.Sprintf("Extrayendo y verificando… %d%%", wParam)))
+		setStatus(fmt.Sprintf("Extracting and verifying… %d%%", wParam))
 		return 0
 	case msgDone:
 		finish()
 		return 0
 	case wmClose:
-		if gui.busy && askYesNoCancel("Crash WOC", tr("Extraction in progress. Quit anyway?", "La extracción está en curso. ¿Salir de todos modos?")) != 1 {
+		if gui.busy && askYesNoCancel("Crash WOC", "Extraction in progress. Quit anyway?") != 1 {
 			return 0
 		}
 		procDestroyWindow.Call(hwnd)
@@ -396,8 +380,6 @@ func runGUI(args []string) {
 	procSetProcessDPIAware.Call()
 	icc := initCommonControlsExT{size: 8, icc: 0x0020 | 0x4000} // PROGRESS_CLASS | STANDARD_CLASSES
 	procInitCommonControls.Call(uintptr(unsafe.Pointer(&icc)))
-	lang, _, _ := procGetUserDefaultUILng.Call()
-	gui.es = lang&0x3FF == 0x0A
 	hdc, _, _ := procGetDC.Call(0)
 	dpi, _, _ := procGetDeviceCaps.Call(hdc, 90) // LOGPIXELSY
 	procReleaseDC.Call(0, hdc)
@@ -442,34 +424,33 @@ func runGUI(args []string) {
 	w, h := uintptr(rc.right-rc.left), uintptr(rc.bottom-rc.top)
 	sw, _, _ := procGetSystemMetrics.Call(0)
 	sh, _, _ := procGetSystemMetrics.Call(1)
-	title := "Crash WOC - PS Vita " + tr("data extractor", "extractor de datos") + " " + version
+	title := "Crash WOC - PS Vita " + "data extractor" + " " + version
 	gui.hwnd, _, _ = procCreateWindowExW.Call(0, uintptr(unsafe.Pointer(className)), uintptr(unsafe.Pointer(utf16z(title))),
 		style, (sw-w)/2, (sh-h)/2, w, h, 0, 0, hinst, 0)
 	ownerHwnd = gui.hwnd
 
 	t := child("STATIC", "Crash Bandicoot: The Wrath of Cortex — PS Vita", ssLeft, 16, 12, 508, 24, 0)
 	procSendMessageW.Call(t, wmSetFont, gui.bold, 1)
-	child("STATIC", tr("Copies the game files from YOUR OWN GameCube disc (USA, GCBE7D).",
-		"Copia los archivos del juego desde TU PROPIO disco de GameCube (USA, GCBE7D)."), ssLeft, 16, 38, 508, 34, 0)
+	child("STATIC", "Copies the game files from YOUR OWN GameCube disc (USA, GCBE7D).", ssLeft, 16, 38, 508, 34, 0)
 
-	child("STATIC", tr("1. Disc image (.iso, .nkit.iso, .gcm, .ciso)", "1. Imagen del disco (.iso, .nkit.iso, .gcm, .ciso)"), ssLeft, 16, 88, 508, 18, 0)
+	child("STATIC", "1. Disc image (.iso, .nkit.iso, .gcm, .ciso)", ssLeft, 16, 88, 508, 18, 0)
 	gui.imgEdit = editBox(16, 108, 404, 24, idImgEdit)
-	gui.imgBtn = child("BUTTON", tr("Browse…", "Examinar…"), wsTabStop|bsPush, 428, 107, 96, 26, idImgBtn)
+	gui.imgBtn = child("BUTTON", "Browse…", wsTabStop|bsPush, 428, 107, 96, 26, idImgBtn)
 
-	child("STATIC", tr("2. Where to put the files", "2. Dónde poner los archivos"), ssLeft, 16, 146, 508, 18, 0)
-	gui.vita = child("BUTTON", tr("Straight to my PS Vita (VitaShell: START > USB connection)", "Directo a mi PS Vita (VitaShell: START > Conexión USB)"),
+	child("STATIC", "2. Where to put the files", ssLeft, 16, 146, 508, 18, 0)
+	gui.vita = child("BUTTON", "Straight to my PS Vita (VitaShell: START > USB connection)",
 		wsTabStop|wsGroup|bsAutoRadio, 24, 166, 500, 22, idVita)
-	gui.pc = child("BUTTON", tr("To a folder on this PC (copy it to the Vita later)", "A una carpeta de este PC (la copias a la Vita después)"),
+	gui.pc = child("BUTTON", "To a folder on this PC (copy it to the Vita later)",
 		bsAutoRadio, 24, 188, 500, 22, idPC)
 	gui.dstEdit = editBox(16, 214, 404, 24, idDstEdit)
-	gui.dstBtn = child("BUTTON", tr("Browse…", "Examinar…"), wsTabStop|bsPush, 428, 213, 96, 26, idDstBtn)
+	gui.dstBtn = child("BUTTON", "Browse…", wsTabStop|bsPush, 428, 213, 96, 26, idDstBtn)
 
 	gui.progress = child("msctls_progress32", "", 0, 16, 252, 508, 16, 0)
 	procSendMessageW.Call(gui.progress, pbmSetRng, 0, 100) // PBM_SETRANGE32
 	gui.status = child("STATIC", "", ssLeft, 16, 274, 508, 48, 0)
 
-	gui.goBtn = child("BUTTON", tr("Extract", "Extraer"), wsTabStop|bsDefPush, 324, 328, 96, 28, idGo)
-	gui.quit = child("BUTTON", tr("Close", "Cerrar"), wsTabStop|bsPush, 428, 328, 96, 28, idQuit)
+	gui.goBtn = child("BUTTON", "Extract", wsTabStop|bsDefPush, 324, 328, 96, 28, idGo)
+	gui.quit = child("BUTTON", "Close", wsTabStop|bsPush, 428, 328, 96, 28, idQuit)
 
 	if len(args) == 1 {
 		setText(gui.imgEdit, args[0])

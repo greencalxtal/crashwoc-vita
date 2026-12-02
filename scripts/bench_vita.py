@@ -275,8 +275,8 @@ def main():
             print(table, flush=True)
         # leave a comment-only env.txt so the game starts normally afterwards
         off = out / "env_off.txt"
-        off.write_text("# Opciones de prueba del port (KEY=VALUE por linea). Vacio = juego normal.\n"
-                       "# Lo reescribe scripts/bench_vita.py para las mediciones.\n")
+        off.write_text("# Test options of the port (KEY=VALUE per line). Empty = normal game.\n"
+                       "# Rewritten by scripts/bench_vita.py for the measurements.\n")
         upload_env(off, out)
     return 0
 

@@ -7,7 +7,7 @@ An **unofficial** native port of *Crash Bandicoot: The Wrath of Cortex*
 files**: you copy your own disc image to the Vita, and the game takes its files
 from it.
 
-[Español](README.es.md) · [Releases](../../releases) · [Building](docs/BUILDING.md) · [Developing](docs/DEVELOPING.md)
+[Releases](../../releases) · [Building](docs/BUILDING.md) · [Developing](docs/DEVELOPING.md)
 
 ![Installer screen](docs/images/extractor-en-1.png)
 
