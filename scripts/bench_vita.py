@@ -144,7 +144,7 @@ def fetch_gpuprof(out, tag, logf):
     print("%s: GPU profiler report in %s" % (tag, out / (tag + ".gpuprof.md")), flush=True)
 
 
-def run_one(out, name, level, rep, frames, install, extra=(), captures=(), gpuprof=False, steady=0, label=""):
+def run_one(out, name, level, rep, frames, install, extra=(), captures=(), gpuprof=False, steady=0, label="", tries=3):
     tag = "%s_%d" % (name, rep)
     out.mkdir(parents=True, exist_ok=True)
     envf = out / (tag + ".env.txt")
@@ -169,6 +169,16 @@ def run_one(out, name, level, rep, frames, install, extra=(), captures=(), gpupr
             # screen capture at a fixed time after the run started (A/B checks)
             vau("screen", "capture", "--output", str(out / ("%s_t%03d.jpg" % (tag, pending.pop(0)))))
         st = vau("run", "status")["result"]
+        if st.get("phase") == "connection_lost":
+            # the Vita plays on without us: let the game end, then start the run again
+            if tries <= 1:
+                break
+            print("%s%-10s rep %d: connection lost, running it again" % (label, name, rep), flush=True)
+            time.sleep(120)
+            # the Vita may still hold this run as active and refuse the next one ("busy")
+            if (vau("call", "run.status").get("result") or {}).get("run_id") == run_id:
+                vau("call", "run.end", "--args", json.dumps({"run_id": run_id, "phase": "connection_lost"}))
+            return run_one(out, name, level, rep, frames, install, extra, captures, gpuprof, steady, label, tries - 1)
         if st.get("phase") in ("completed", "finished", "failed", "cancelled"):
             break
     dt = time.time() - t0
