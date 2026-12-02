@@ -235,7 +235,7 @@ func refreshDest() {
 	if checked(gui.vita) {
 		if d := findVitaDrive(); d != "" {
 			setText(gui.dstEdit, d)
-			setStatus("PS Vita found at "+d+" — press Extract.")
+			setStatus("PS Vita found at " + d + " — press Extract.")
 		} else {
 			setText(gui.dstEdit, "")
 			setStatus("Connect the Vita: in VitaShell press START > USB connection, plug the cable, then press Browse… and pick its drive.")
@@ -314,9 +314,9 @@ func finish() {
 	if res.bad > 0 || res.missing > 0 {
 		msg = fmt.Sprintf("Done, but %d files differ and %d are missing compared to a good USA dump. The game may crash: check your dump.", res.bad, res.missing)
 	} else if gui.toVita {
-		msg = "Done! All "+fmt.Sprint(res.files)+" files verified and copied to the Vita (ux0:data/crashwoc).\nClose the USB connection in VitaShell and install crashwoc.vpk."
+		msg = "Done! All " + fmt.Sprint(res.files) + " files verified and copied to the Vita (ux0:data/crashwoc).\nClose the USB connection in VitaShell and install crashwoc.vpk."
 	} else {
-		msg = "Done! All "+fmt.Sprint(res.files)+" files verified.\nCopy the folder "+res.dest+" to ux0:data/ on the Vita, then install crashwoc.vpk."
+		msg = "Done! All " + fmt.Sprint(res.files) + " files verified.\nCopy the folder " + res.dest + " to ux0:data/ on the Vita, then install crashwoc.vpk."
 	}
 	setStatus(msg)
 	showInfo("Crash WOC", msg)
