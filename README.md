@@ -1,32 +1,59 @@
 # Crash Bandicoot: The Wrath of Cortex — PS Vita port
 
-**Unofficial** native PS Vita port of *Crash Bandicoot: The Wrath of Cortex*
-(GameCube), built on the community decompilation. You need your own copy of
-the game: this project contains **no game files**.
+An **unofficial** native port of *Crash Bandicoot: The Wrath of Cortex*
+(GameCube) to the PS Vita, built on the community decompilation.
 
-[Español](README.es.md)
+**You need your own copy of the game.** This project contains **no game
+files**: you copy your own disc image to the Vita, and the game takes its files
+from it.
 
-![Hub](docs/images/hub.png)
+[Español](README.es.md) · [Releases](../../releases) · [Building](docs/BUILDING.md) · [Developing](docs/DEVELOPING.md)
 
-| | |
-|---|---|
-| ![Snow level](docs/images/snow.png) | ![Jungle](docs/images/jungle.png) |
-| ![Earth level](docs/images/earth.png) | ![Extractor](docs/images/extractor.png) |
+![Installer screen](docs/images/extractor-en-1.png)
 
-## Status: beta
+## Status: beta (v0.2.0-beta)
 
-- The whole game can be played: hub, levels, bonus rounds, bosses, vehicles
-  (mech, mine kart, buggy, glider...), saves, music and sound.
-- 30–60 fps depending on the area. Busy scenes (lots of enemies, particles,
-  steam) can drop below 30; **Frame rate: 30 FPS** (pause > Options) locks the
-  game to an even 30 fps. Where the GPU sets the frame rate, the 3D (not the HUD or
-  menus) is drawn at 85 % of the resolution and scaled up; **Show FPS**
-  (pause > Options) shows the frame rate.
-- *Crash Blast* (the Game Boy Advance link-cable minigame in the main menu)
-  is not available: there is no GBA on the Vita.
-- Known issues: some crushing platforms in *Earth Crisis* (`a\earth_r`) may
-  not show up; loading a level takes ~8–13 s.
-- Bug and performance reports are welcome (see [Reporting problems](#reporting-problems)).
+The whole game can be played: hub, levels, bonus rounds, bosses, vehicles,
+saves, music and sound.
+
+## What's new since v0.1.0-beta
+
+- **Install from the Vita.** Copy your disc image to `ux0:data/crashwoc/` and
+  start the game. It copies and checks the files the first time. You can stop
+  and continue later. No PC program needed.
+- **Faster.** Half-precision fragment shaders, and static geometry before the
+  fog is drawn without the fog pass. Castle went from 50.3 to 57.5 fps in our
+  test; the fog change added about 2 fps there.
+- **Frame rate and screen options** in pause > Options: *Frame rate* (30 or
+  60 FPS), *Screen mode* (4:3, stretched, widescreen) and *Show FPS*.
+- **Controls:** tiptoe (GameCube Z) on Triangle; GameCube Y (HUD counters) on
+  Select.
+- **Languages:** a language selector (the console's language by default), and
+  voices follow the chosen language. Power-up texts name the Vita buttons, in
+  six languages.
+- **Vibration** on a PS TV with a DualShock 3 or 4. The handheld Vita has no
+  motor, so the option is hidden there.
+- **Crash Blast** is hidden from the main menu, because there is no GBA on the
+  Vita.
+
+## Performance
+
+The goal is **60 fps on a stock Vita (444 MHz, no overclock) in every level.**
+
+- In the benchmark scenes (measured 2026-12-02): Castle 59.0 fps; Jungle,
+  Earth and the hub 59.6–59.7 fps.
+- Six more levels at full 3D resolution ran at 50–60 fps. Not every level
+  reaches 60 yet.
+
+## Known issues
+
+- Busy scenes (many enemies, particles, steam) can drop below 30 fps. Use
+  **Frame rate: 30 FPS** (pause > Options) for an even 30.
+- Some crushing platforms in *Earth Crisis* (`a\earth_r`) may not show up.
+- Loading a level takes about 8–13 seconds.
+- *Crash Blast* (the Game Boy Advance link-cable minigame) is not available.
+
+Reports are welcome. See [Reporting problems](#reporting-problems).
 
 ## What you need
 
@@ -36,59 +63,28 @@ the game: this project contains **no game files**.
   [ShaRKBR33D](https://github.com/Rinnegatamante/ShaRKBR33D): install its VPK,
   run it once, and it extracts `ur0:data/libshacccg.suprx`.
 - Your own dump of the **USA GameCube disc** (game ID `GCBE7D`): `.iso`,
-  `.gcm`, `.nkit.iso` or `.ciso`. RVZ/WIA/GCZ images: convert them to ISO in
+  `.gcm`, `.nkit.iso` or `.ciso`. For RVZ, WIA or GCZ images, convert to ISO in
   Dolphin first (right click > *Convert File...* > *ISO*).
-- Free space on `ux0:`: about **2.5 GB** while the Vita extracts the files from
-  the disc image (**1 GB** after you delete the image), or **1 GB** if you
-  extract them on a PC.
+- About **2.5 GB** free on `ux0:` while the Vita copies the files (**1 GB**
+  after you delete the image).
 
 ## Installation
 
-### On the Vita (no PC program needed)
-
 1. **Download** `crashwoc.vpk` from [Releases](../../releases) and install it
    with VitaShell (copy it to the Vita, press *Cross* on it, then *Install*).
-2. **Copy your disc image** (`.iso`, `.gcm`, `.nkit.iso` or `.ciso`) to
-   `ux0:data/crashwoc/` (VitaShell: *START > USB connection*, or *Select* for
-   FTP).
-3. Make sure `ur0:data/libshacccg.suprx` exists (see above), then **start the
-   game**. The first time, it checks the disc (USA, `GCBE7D`), copies the game
-   files out of it and checks every file. If you stop it, it continues the
-   next time. At the end you choose whether to delete the disc image.
+2. **Copy your disc image** to `ux0:data/crashwoc/` (in VitaShell:
+   *START > USB connection*, or *Select* for FTP).
+3. Make sure `ur0:data/libshacccg.suprx` exists, then **start the game**. The
+   first time, it checks the disc (USA, `GCBE7D`), copies the game files and
+   checks every one. If you stop, it continues next time. At the end you choose
+   whether to delete the disc image.
 
-### With a PC
+### Extracting on a PC (optional)
 
-Use this if the Vita has little free space.
-
-1. **Download** from [Releases](../../releases): `crashwoc.vpk` and the
-   extractor for your PC (`crashwoc-extract.exe` for Windows,
-   `crashwoc-extract-linux` or `crashwoc-extract-macos`).
-2. **Extract the game files**: open `crashwoc-extract.exe` (double click).
-   1. **Disc image**: press *Browse…* and pick your image (or drag the image
-      onto the `.exe`).
-   2. **Where to put the files**:
-      - *Straight to my PS Vita*: in VitaShell press **START > USB
-        connection** and plug the Vita in; the extractor finds its memory card
-        (`ux0:`) by itself, or press *Browse…* and pick its drive. The files go
-        to `ux0:data/crashwoc/files/`.
-      - *To a folder on this PC*: then copy the `crashwoc` folder it creates
-        to `ux0:data/` on the Vita (VitaShell: *Select* for FTP, or *START >
-        USB connection*).
-   3. Press **Extract**. It checks the disc (USA, `GCBE7D`) and every file
-      against a good dump, and tells you when it is done.
-
-   ![Extractor](docs/images/extractor-en-1.png)
-
-   Linux / macOS: `./crashwoc-extract-linux "Crash.iso" <output folder>`
-   (or `crashwoc-extract-macos`); it creates `<output folder>/crashwoc`.
-3. **Check the layout on the Vita**: it must be `ux0:data/crashwoc/files/...`
-
-   ![Folder layout](docs/images/layout.png)
-
-4. **Install `crashwoc.vpk`** with VitaShell (copy it to the Vita, press
-   *Cross* on it, then *Install*).
-5. Make sure `ur0:data/libshacccg.suprx` exists (see above), then start the
-   game from the LiveArea bubble.
+Use this if the Vita has little free space. Download the PC extractor from the
+[v0.1.0-beta release](../../releases/tag/v0.1.0-beta) (for Windows, Linux or
+macOS). It copies the game files from your image into a `crashwoc` folder. Copy
+that folder to `ux0:data/` on the Vita.
 
 ## Controls
 
@@ -102,36 +98,27 @@ Use this if the Vita has little free space.
 | L / R | GameCube L / R |
 | Select | GameCube Y (shows the HUD counters while held) |
 | Start | Start / pause |
-| Start > Options > Screen | Screen mode: 4:3, stretched, widescreen (saved) |
-| Start > Options > Frame rate | 30 FPS (an even 30, every frame shown for two vblanks) or 60 FPS (every vblank; the screen is 60 Hz, so never more; saved) |
-| Start > Options > Show FPS | Frames per second in the top-left corner on/off, in the game's font (saved) |
-
-The game's on-screen button prompts show the Vita buttons (cross, square,
-circle, triangle) instead of the GameCube ones, and the power-up texts name
-the buttons that do each move on the Vita (triangle for the tiptoe, L and R
-for the triggers), in all six languages. In widescreen the pause screen's
-frame covers the whole screen. Vibration works on a PS TV with a DualShock 3
-or 4; the handheld Vita has no motor, so the option is hidden there.
+| Start > Options > Screen | Screen mode: 4:3, stretched or widescreen (saved) |
+| Start > Options > Frame rate | 30 FPS (even 30) or 60 FPS (saved) |
+| Start > Options > Show FPS | Frame rate in the top-left corner, on or off (saved) |
 
 Saves: `ux0:data/crashwoc/save/`. Log: `ux0:data/crashwoc/crashwoc.log`.
 
 ## Troubleshooting
 
-- **Black screen or crash at start**: `ur0:data/libshacccg.suprx` is missing,
+- **Black screen or crash at start:** `ur0:data/libshacccg.suprx` is missing,
   or some files are missing from `ux0:data/crashwoc/files/`.
-- **The game says its files are not on the console**: copy the disc image to
-  `ux0:data/crashwoc/` (not to a folder inside it), or check the folder layout.
-- **The extractor says the disc is not GCBE7D**: only the USA disc works (the
-  port contains code made from that executable).
-- **The extractor reports files that differ**: the dump is damaged or
-  modified; dump the disc again.
-- **NKit image refused**: convert it back to ISO with NKit or Dolphin.
+- **"The game files are not on this console yet":** copy the disc image to
+  `ux0:data/crashwoc/` (not into a folder inside it).
+- **"This is another disc":** only the USA disc (`GCBE7D`) works.
+- **"The disc image is damaged or incomplete":** dump the disc again.
+- **"The disc image is compressed":** convert it to ISO in Dolphin.
 
 ## Reporting problems
 
-Open an issue with: what happened, the level, and
-`ux0:data/crashwoc/crashwoc.log` (it includes performance numbers every
-5 seconds).
+Open an issue with what happened, the level, and
+`ux0:data/crashwoc/crashwoc.log`. The log includes performance numbers every
+5 seconds.
 
 ## Building from source
 
@@ -140,15 +127,13 @@ downloaded from the port's fork of it (the `vita-port` branch of
 greencalxtal/crashwoc-decomp-gc, pinned in `patches/DECOMP_COMMIT`), and the
 build needs your own `main.dol`.
 
-To work on the port, also without a Vita (a PC build that checks a change
-keeps the game and the picture the same, and how to measure on a Vita): see
-[docs/DEVELOPING.md](docs/DEVELOPING.md).
+To work on the port without a Vita, see [docs/DEVELOPING.md](docs/DEVELOPING.md).
 
 ## How it works
 
-The decompiled C runs natively on the Vita's ARM CPU; functions that are not
-decompiled yet are translated from the game's PowerPC code at build time; the
-GameCube graphics (GX) are emulated on top of OpenGL ES through vitaGL. See
+The decompiled C runs natively on the Vita's ARM CPU. Functions that are not
+decompiled yet are translated from the game's PowerPC code at build time. The
+GameCube graphics (GX) are emulated on OpenGL ES through vitaGL. See
 [port/README.md](port/README.md) for the technical details.
 
 ## Credits
