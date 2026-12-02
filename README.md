@@ -38,9 +38,27 @@ the game: this project contains **no game files**.
 - Your own dump of the **USA GameCube disc** (game ID `GCBE7D`): `.iso`,
   `.gcm`, `.nkit.iso` or `.ciso`. RVZ/WIA/GCZ images: convert them to ISO in
   Dolphin first (right click > *Convert File...* > *ISO*).
-- About **1 GB** free on `ux0:`.
+- Free space on `ux0:`: about **2.5 GB** while the Vita extracts the files from
+  the disc image (**1 GB** after you delete the image), or **1 GB** if you
+  extract them on a PC.
 
 ## Installation
+
+### On the Vita (no PC program needed)
+
+1. **Download** `crashwoc.vpk` from [Releases](../../releases) and install it
+   with VitaShell (copy it to the Vita, press *Cross* on it, then *Install*).
+2. **Copy your disc image** (`.iso`, `.gcm`, `.nkit.iso` or `.ciso`) to
+   `ux0:data/crashwoc/` (VitaShell: *START > USB connection*, or *Select* for
+   FTP).
+3. Make sure `ur0:data/libshacccg.suprx` exists (see above), then **start the
+   game**. The first time, it checks the disc (USA, `GCBE7D`), copies the game
+   files out of it and checks every file. If you stop it, it continues the
+   next time. At the end you choose whether to delete the disc image.
+
+### With a PC
+
+Use this if the Vita has little free space.
 
 1. **Download** from [Releases](../../releases): `crashwoc.vpk` and the
    extractor for your PC (`crashwoc-extract.exe` for Windows,
@@ -100,7 +118,9 @@ Saves: `ux0:data/crashwoc/save/`. Log: `ux0:data/crashwoc/crashwoc.log`.
 ## Troubleshooting
 
 - **Black screen or crash at start**: `ur0:data/libshacccg.suprx` is missing,
-  or the files are not at `ux0:data/crashwoc/files/` (check the folder layout).
+  or some files are missing from `ux0:data/crashwoc/files/`.
+- **The game says its files are not on the console**: copy the disc image to
+  `ux0:data/crashwoc/` (not to a folder inside it), or check the folder layout.
 - **The extractor says the disc is not GCBE7D**: only the USA disc works (the
   port contains code made from that executable).
 - **The extractor reports files that differ**: the dump is damaged or

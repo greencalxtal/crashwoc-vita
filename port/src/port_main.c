@@ -12,6 +12,7 @@ int port_skip_logos(void) {
 
 #ifdef PORT_VITA
 #include <psp2/kernel/threadmgr.h>
+#include <psp2/io/stat.h>
 #include <psp2/power.h>
 #include <psp2/kernel/processmgr.h>
 /* newlib heap for the game (GameCube had 24 MB; the port also keeps decoded
@@ -178,6 +179,7 @@ int main(int argc, char **argv) {
             sceKernelDelayThread(10 * 1000 * 1000);
         }
     }
+    sceIoMkdir("ux0:data/crashwoc", 0777); /* the first start: log, save and disc image go there */
     env_file_load();
     /* run at the highest clocks we are given (default ARM clock is 333 MHz):
      * the CPU asks for 500 MHz (granted where a clock plug-in allows it, as
@@ -207,6 +209,10 @@ int main(int argc, char **argv) {
              arm_mhz_measure(), scePowerGetArmClockFrequency(), scePowerGetBusClockFrequency(),
              scePowerGetGpuClockFrequency(), scePowerGetGpuXbarClockFrequency());
 #endif
+    {
+        extern void port_extract_vita(void);
+        port_extract_vita(); /* Vita, first start: game files from the disc image */
+    }
     {
         extern void port_splash_show(void);
         port_splash_show(); /* Vita: boot image while the port starts */

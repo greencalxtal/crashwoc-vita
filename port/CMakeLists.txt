@@ -317,7 +317,7 @@ if(PORT_VITA)
     SDL2 SceKernelDmacMgr_stub SceGxm_stub SceDisplay_stub SceCtrl_stub SceSysmem_stub SceAppMgr_stub
     SceAppUtil_stub SceSysmodule_stub SceCommonDialog_stub SceIme_stub SceAudio_stub
     SceAudioIn_stub SceTouch_stub SceHid_stub SceMotion_stub ScePower_stub SceProcessmgr_stub
-    SceRtc_stub stdc++ pthread m c)
+    ScePgf_stub SceRtc_stub stdc++ pthread m c)
   if(CWOC_GPUPROF)
     # client libraries from psp2-cex-gpues4-prof (CMAKE_PREFIX_PATH: its install
     # prefix). Only the GXM observer: its --wrap options put every sceGxm call of
@@ -339,7 +339,9 @@ if(PORT_VITA)
   # icon0.png (128x128), bg.png (840x500), startup.png (280x158), all 8-bit
   # palette PNGs, and template.xml
   set(CWOC_LIVEAREA_DIR "" CACHE PATH "folder with the LiveArea bubble images")
-  set(CWOC_VPK_FILES)
+  # list of good game files, checked by the extraction on the console
+  # (port_extract.c); the PC extractor embeds the same one
+  set(CWOC_VPK_FILES FILE "${CMAKE_CURRENT_SOURCE_DIR}/../extractor/manifest.csv" manifest.csv)
   if(CWOC_LIVEAREA_DIR AND EXISTS "${CWOC_LIVEAREA_DIR}/icon0.png")
     list(APPEND CWOC_VPK_FILES FILE "${CWOC_LIVEAREA_DIR}/icon0.png" sce_sys/icon0.png)
     if(EXISTS "${CWOC_LIVEAREA_DIR}/pic0.png") # 960x544 shown while the game starts

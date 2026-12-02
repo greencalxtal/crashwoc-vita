@@ -40,9 +40,27 @@ tu propia copia del juego: este proyecto **no incluye archivos del juego**.
 - Tu propio volcado del **disco de GameCube versión USA** (ID `GCBE7D`):
   `.iso`, `.gcm`, `.nkit.iso` o `.ciso`. Si es RVZ/WIA/GCZ, conviértelo antes
   a ISO en Dolphin (clic derecho > *Convertir archivo...* > *ISO*).
-- Cerca de **1 GB** libre en `ux0:`.
+- Espacio libre en `ux0:`: unos **2,5 GB** mientras la Vita extrae los archivos
+  de la imagen (**1 GB** cuando borras la imagen), o **1 GB** si los extraes
+  en un PC.
 
 ## Instalación
+
+### En la Vita (sin programas en el PC)
+
+1. **Descarga** `crashwoc.vpk` de [Releases](../../releases) e instálalo con
+   VitaShell (cópialo a la Vita, pulsa *X* sobre él y luego *Instalar*).
+2. **Copia la imagen de tu disco** (`.iso`, `.gcm`, `.nkit.iso` o `.ciso`) a
+   `ux0:data/crashwoc/` (VitaShell: *START > Conexión USB*, o *Select* para
+   FTP).
+3. Comprueba que exista `ur0:data/libshacccg.suprx` (ver arriba) y **abre el
+   juego**. La primera vez comprueba el disco (USA, `GCBE7D`), copia los
+   archivos del juego y los comprueba todos. Si lo paras, la próxima vez
+   continúa. Al final eliges si quieres borrar la imagen.
+
+### Con un PC
+
+Úsalo si la Vita tiene poco espacio libre.
 
 1. **Descarga** de [Releases](../../releases): `crashwoc.vpk` y el extractor
    para tu PC (`crashwoc-extract.exe` en Windows, `crashwoc-extract-linux` o
@@ -103,8 +121,11 @@ Partidas: `ux0:data/crashwoc/save/`. Log: `ux0:data/crashwoc/crashwoc.log`.
 ## Solución de problemas
 
 - **Pantalla negra o se cierra al iniciar**: falta
-  `ur0:data/libshacccg.suprx`, o los archivos no están en
-  `ux0:data/crashwoc/files/` (revisa la estructura de carpetas).
+  `ur0:data/libshacccg.suprx`, o faltan archivos en
+  `ux0:data/crashwoc/files/`.
+- **El juego dice que sus archivos no están en la consola**: copia la imagen
+  del disco a `ux0:data/crashwoc/` (no a una carpeta de dentro), o revisa la
+  estructura de carpetas.
 - **El extractor dice que el disco no es GCBE7D**: solo funciona el disco USA
   (el port tiene código hecho a partir de ese ejecutable).
 - **El extractor avisa de archivos que no coinciden**: el volcado está dañado o

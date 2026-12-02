@@ -73,7 +73,10 @@ Common Controls 6 / DPI manifest and the version info, built from
 `llvm-windres --target=pe-x86-64 -O coff -i app.rc -o ../rsrc_windows_amd64.syso`.
 
 `extractor/manifest.csv` lists the file names, sizes and SHA-256 of a good USA
-dump (no game data) to verify what is extracted.
+dump (no game data) to verify what is extracted. The VPK carries it too: the
+game extracts the files itself on its first start (`port/src/port_extract.c`,
+screen in `port_extract_ui.c`). `scripts/test_extract.py` tests that code on
+the PC with your own game files.
 
 ## Changing the decompiled code
 
