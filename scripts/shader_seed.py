@@ -10,7 +10,7 @@ so every shader the level shows is compiled into that folder. A level that
 fails (an index that is no real level) is noted and skipped. Then the folder
 is downloaded into the seed, added to what is already there:
 
-    shader-seed/vgl/v2/{v,f}/<hash>.gxp   vitaGL's shader cache (keyed by the
+    shader-seed/vgl/v<N>/{v,f}/[<xx>/]<hash>.gxp   vitaGL's shader cache (keyed by the
                                           shader's source: valid for any build
                                           with the same generator and vitaGL)
     shader-seed/prog/<hash>.bin           the port's program cache (keyed also
@@ -62,7 +62,21 @@ def remote_files(path):
 def harvest(cachedir, seed):
     """Download the cache folder's shaders and programs that the seed lacks."""
     got = {}
-    for sub, dst, ext in (("vgl/v2/v", "vgl/v2/v", ".gxp"), ("vgl/v2/f", "vgl/v2/f", ".gxp"), ("", "prog", ".bin")):
+    # vitaGL names the folder after the version of its cache format (v2, v5...)
+    r = bench_vita.vau("fs", "list", cachedir + "/vgl")
+    vers = [e["name"] for e in (r.get("result") or {}).get("entries", []) if e.get("kind") == "directory"]
+    if not vers:
+        raise RuntimeError("no vitaGL shader cache in %s/vgl" % cachedir)
+    sets = []
+    for v in vers:
+        for k in ("v", "f"):
+            base = "vgl/%s/%s" % (v, k)
+            # v5 spreads the files over folders named after the hash's first
+            # digits; older versions keep them in one folder
+            r = bench_vita.vau("fs", "list", cachedir + "/" + base)
+            subs = [e["name"] for e in (r.get("result") or {}).get("entries", []) if e.get("kind") == "directory"]
+            sets += [(base + "/" + x, base + "/" + x, ".gxp") for x in subs] or [(base, base, ".gxp")]
+    for sub, dst, ext in sets + [("", "prog", ".bin")]:
         src = cachedir + ("/" + sub if sub else "")
         d = seed / dst
         d.mkdir(parents=True, exist_ok=True)
