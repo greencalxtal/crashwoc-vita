@@ -1,147 +1,192 @@
-# Crash Bandicoot: The Wrath of Cortex — PS Vita port
+# Crash Bandicoot: The Wrath of Cortex for PS Vita
 
-An **unofficial** native port of *Crash Bandicoot: The Wrath of Cortex*
-(GameCube) to the PS Vita, built on the community decompilation.
+Play the GameCube game natively on your PS Vita. This is an unofficial fan port,
+built on the community decompilation, and a fork of
+[the original Vita port](https://github.com/sebaz07/crashwoc-vita) that makes it
+faster and easier to install.
 
-**You need your own copy of the game.** This project contains **no game
-files**: you copy your own disc image to the Vita, and the game takes its files
-from it.
+**[Download](../../releases)** · [Install](#install) · [Controls](#controls) · [Help](#help)
 
-[Releases](../../releases) · [Building](docs/BUILDING.md) · [Developing](docs/DEVELOPING.md)
+| | |
+|---|---|
+| ![The hub](docs/images/hub.png) | ![Snow level](docs/images/snow.png) |
+| ![Castle level](docs/images/castle.png) | ![Garden level](docs/images/garden.png) |
 
-## Status: beta (v0.2.0-beta)
+The game can be played from start to finish, with saves, music and sound. It is
+still a **beta**.
 
-The whole game can be played: hub, levels, bonus rounds, bosses, vehicles,
-saves, music and sound.
+> **No game files are included.** You need your own copy of the **USA GameCube
+> disc**.
 
-## What's new since v0.1.0-beta
+## What this fork improves
 
-- **Install from the Vita.** Copy your disc image to `ux0:data/crashwoc/` and
-  start the game. It copies and checks the files the first time. You can stop
-  and continue later. No PC program needed.
-- **Faster.** Half-precision fragment shaders, and static geometry before the
-  fog is drawn without the fog pass. Castle went from 50.3 to 57.5 fps in our
-  test; the fog change added about 2 fps there.
-- **Frame rate and screen options** in pause > Options: *Frame rate* (30 or
-  60 FPS), *Screen mode* (4:3, stretched, widescreen) and *Show FPS*.
-- **Controls:** tiptoe (GameCube Z) on Triangle; GameCube Y (HUD counters) on
-  Select.
-- **Languages:** a language selector (the console's language by default), and
-  voices follow the chosen language. Power-up texts name the Vita buttons, in
-  six languages.
-- **Vibration** on a PS TV with a DualShock 3 or 4. The handheld Vita has no
-  motor, so the option is hidden there.
-- **Crash Blast** is hidden from the main menu, because there is no GBA on the
-  Vita.
+### Smoother
 
-## Performance
+Average frames per second on a PS Vita without overclock:
 
-The goal is **60 fps on a stock Vita (444 MHz, no overclock) in every level.**
+| Area | Original port | This fork |
+|---|---|---|
+| Hub | 32 | 60 |
+| Castle | 29 | 59 |
+| Jungle | 34 | 60 |
+| Earth | 36 | 60 |
+| Snow | 48 | 60 |
 
-- In the benchmark scenes (measured 2026-12-02): Castle 59.0 fps; Jungle,
-  Earth and the hub 59.6–59.7 fps.
-- Six more levels at full 3D resolution ran at 50–60 fps. Not every level
-  reaches 60 yet.
+These are the opening areas of those levels; other places can run slower. In the
+busiest scenes, the 3D picture is drawn at a slightly lower resolution to keep
+the speed up.
 
-## Known issues
+- **Shorter loading:** a level loads in about 3 seconds instead of 10 or more.
+- **Fewer freezes:** the original paused for a second or so when new effects
+  appeared, every time you played. Now a new effect is prepared only once, so
+  pauses are rare.
 
-- Busy scenes (many enemies, particles, steam) can drop below 30 fps. Use
-  **Frame rate: 30 FPS** (pause > Options) for an even 30.
-- Some crushing platforms in *Earth Crisis* (`a\earth_r`) may not show up.
-- Loading a level takes about 8–13 seconds.
-- *Crash Blast* (the Game Boy Advance link-cable minigame) is not available.
+### Easier to install
 
-Reports are welcome. See [Reporting problems](#reporting-problems).
+No PC program to extract the game any more. Copy your disc image to the Vita and
+the game does the rest.
 
-## What you need
+### Made for the Vita
 
-- A PS Vita or PS TV with **HENkaku / Enso** and **VitaShell**.
-- **libshacccg.suprx** on the console (vitaGL compiles shaders at runtime).
-  If you have never installed it, use
-  [ShaRKBR33D](https://github.com/Rinnegatamante/ShaRKBR33D): install its VPK,
-  run it once, and it extracts `ur0:data/libshacccg.suprx`.
-- Your own dump of the **USA GameCube disc** (game ID `GCBE7D`): `.iso`,
-  `.gcm`, `.nkit.iso` or `.ciso`. For RVZ, WIA or GCZ images, convert to ISO in
-  Dolphin first (right click > *Convert File...* > *ISO*).
-- About **2.5 GB** free on `ux0:` while the Vita copies the files (**1 GB**
-  after you delete the image).
+- Screen mode, 30 or 60 FPS and an FPS counter in the pause menu, instead of
+  button combinations.
+- On-screen button prompts show PS Vita buttons.
+- Language selector for text and voices. It starts in your console's language.
+- Better button layout for tiptoeing and showing the counters.
+- Vibration on PS TV with a DualShock 3 or 4 (not tested yet).
+- *Crash Blast*, which needs a Game Boy Advance, is no longer shown in the menu.
 
-## Installation
+## Install
 
-1. **Download** `crashwoc.vpk` from [Releases](../../releases) and install it
-   with VitaShell (copy it to the Vita, press *Cross* on it, then *Install*).
-2. **Copy your disc image** to `ux0:data/crashwoc/` (in VitaShell:
-   *START > USB connection*, or *Select* for FTP).
-3. Make sure `ur0:data/libshacccg.suprx` exists, then **start the game**. The
-   first time, it checks the disc (USA, `GCBE7D`), copies the game files and
-   checks every one. If you stop, it continues next time. At the end you choose
-   whether to delete the disc image.
+### What you need
+
+- A PS Vita or PS TV with **HENkaku / Ensō** and **VitaShell**.
+- An image of **your own** USA disc (game ID `GCBE7D`) in `.iso`, `.gcm` or
+  `.ciso` format.
+- **2.5 GB** free on the memory card (1 GB once installed, if you then delete
+  the disc image).
+
+### Step 1: Prepare your Vita (only once)
+
+1. In *Settings > HENkaku Settings*, turn on **Enable Unsafe Homebrew**.
+2. Install [ShaRKBR33D](https://github.com/Rinnegatamante/ShaRKBR33D) and run it
+   once. It adds a system file the game needs (`libshacccg.suprx`).
+
+### Step 2: Get your disc image
+
+Make an image of your own disc, for example with
+[CleanRip](https://github.com/emukidid/cleanrip) on a Wii.
+
+If your image is `.rvz`, `.wia` or `.gcz`, convert it first: in the Dolphin
+emulator, right-click the game, choose *Convert File...* and pick **ISO**.
+
+### Step 3: Copy two files to the Vita
+
+Download `crashwoc.vpk` from [Releases](../../releases). Then open VitaShell,
+press **SELECT** to connect to your PC (USB or FTP) and copy:
+
+| File | Where to put it |
+|---|---|
+| Your disc image | `ux0:data/crashwoc/` (create the folder) |
+| `crashwoc.vpk` | Anywhere, for example `ux0:` |
+
+Put the image directly in that folder, not in a folder inside it.
+
+### Step 4: Install the game
+
+In VitaShell, select `crashwoc.vpk`, press **✕** and confirm. If it asks about
+extended permissions, accept.
+
+### Step 5: Start it
+
+Open the game from the home screen.
+
+- The first time, it copies and checks the game files. This takes about
+  6 minutes. You can stop with **○** and it will continue next time.
+- When it finishes, press **✕** to keep your disc image or **□** to delete it
+  and free space.
+
+That's it. Next time the game starts straight away.
+
+### Updating
+
+Install the new `crashwoc.vpk` over the old one. Your game files and saves are
+kept, also if you come from the original port.
 
 ## Controls
 
-| Vita | Game |
+| PS Vita | Action |
 |---|---|
-| Left stick | Move |
-| Cross | GameCube A (jump) |
-| Square | GameCube B (spin) |
-| Circle | GameCube X (crouch, slide) |
-| Triangle | GameCube Z (tiptoe, with the sneak shoes) |
-| L / R | GameCube L / R |
-| Select | GameCube Y (shows the HUD counters while held) |
-| Start | Start / pause |
-| Start > Options > Screen | Screen mode: 4:3, stretched or widescreen (saved) |
-| Start > Options > Frame rate | 30 FPS (even 30) or 60 FPS (saved) |
-| Start > Options > Show FPS | Frame rate in the top-left corner, on or off (saved) |
+| Left stick / D-pad | Move |
+| ✕ | Jump |
+| □ | Spin |
+| ○ | Crouch, slide, belly flop |
+| △ | Tiptoe (with the sneak shoes) |
+| L / R | Special moves (aim, sprint) |
+| SELECT (hold) | Show the counters |
+| START | Pause |
 
-Saves: `ux0:data/crashwoc/save/`. Log: `ux0:data/crashwoc/crashwoc.log`.
+In menus, **✕** confirms and **□** goes back.
 
-## Troubleshooting
+### Options
 
-- **Black screen or crash at start:** `ur0:data/libshacccg.suprx` is missing,
-  or some files are missing from `ux0:data/crashwoc/files/`.
-- **"The game files are not on this console yet":** copy the disc image to
-  `ux0:data/crashwoc/` (not into a folder inside it).
-- **"This is another disc":** only the USA disc (`GCBE7D`) works.
-- **"The disc image is damaged or incomplete":** dump the disc again.
-- **"The disc image is compressed":** convert it to ISO in Dolphin.
+Press **START** and choose *Options*:
 
-## Reporting problems
+| Option | Choices |
+|---|---|
+| Screen | 4:3, stretched or widescreen |
+| Frame rate | 60 FPS, or 30 FPS for a steadier picture |
+| Show FPS | On or off |
+| Language | English, French, German, Italian, Spanish, Dutch |
+| Vibration | PS TV only |
 
-Open an issue with what happened, the level, and
-`ux0:data/crashwoc/crashwoc.log`. The log includes performance numbers every
-5 seconds.
+## Help
 
-## Building from source
+| Problem | Solution |
+|---|---|
+| Black screen or crash at start | Run ShaRKBR33D (step 1) |
+| "The game files are not on this console yet" | Put the disc image directly in `ux0:data/crashwoc/` and press ✕ |
+| "This is another disc" | Only the USA disc works |
+| "The disc image is compressed" | Convert it to ISO with Dolphin (step 2) |
+| "The disc image is damaged or incomplete" | Copy it again, or make a new image |
+| "There is not enough free space" | Free the amount shown and try again |
 
-See [docs/BUILDING.md](docs/BUILDING.md). In short: the decompilation is
-downloaded from the port's fork of it (the `vita-port` branch of
-greencalxtal/crashwoc-decomp-gc, pinned in `patches/DECOMP_COMMIT`), and the
-build needs your own `main.dol`.
+### Known issues
 
-To work on the port without a Vita, see [docs/DEVELOPING.md](docs/DEVELOPING.md).
+- Not every level holds 60 FPS. If the speed changes too much, choose
+  **30 FPS** in the options.
+- Some crushing platforms in *Earth Crisis* may not appear.
+- *Crash Blast* is not available.
 
-## How it works
+### Report a problem
 
-The decompiled C runs natively on the Vita's ARM CPU. Functions that are not
-decompiled yet are translated from the game's PowerPC code at build time. The
-GameCube graphics (GX) are emulated on OpenGL ES through vitaGL. See
-[port/README.md](port/README.md) for the technical details.
+Open an [issue](../../issues) saying what happened and in which level, and
+attach `ux0:data/crashwoc/crashwoc.log`. Please do not upload game files.
+
+Your saves are in `ux0:data/crashwoc/save/`.
 
 ## Credits
 
-- The **Crash Bandicoot: The Wrath of Cortex decompilation** community:
-  [denzi-gh/crashwoc-decomp-gc](https://github.com/denzi-gh/crashwoc-decomp-gc)
-  and its contributors. This port would not exist without their work.
+- [sebaz07](https://github.com/sebaz07/crashwoc-vita), author of the original
+  PS Vita port.
+- The [Crash Bandicoot: The Wrath of Cortex
+  decompilation](https://github.com/denzi-gh/crashwoc-decomp-gc) and its
+  contributors.
 - [vitaGL](https://github.com/Rinnegatamante/vitaGL) and
   [ShaRKBR33D](https://github.com/Rinnegatamante/ShaRKBR33D) by Rinnegatamante.
-- [VitaSDK](https://vitasdk.org) and the PS Vita homebrew community.
-- [decomp-toolkit](https://github.com/encounter/decomp-toolkit) by encounter.
+- [VitaSDK](https://vitasdk.org),
+  [decomp-toolkit](https://github.com/encounter/decomp-toolkit) and the PS Vita
+  homebrew community.
+
+## For developers
+
+[Building from source](docs/BUILDING.md) ·
+[Developing](docs/DEVELOPING.md) · [Roadmap](ROADMAP.md)
 
 ## Legal
 
-This is an unofficial fan project, not affiliated with or endorsed by
-Activision, Traveller's Tales, Nintendo or Sony. *Crash Bandicoot* is a
-trademark of its owners. No game files are included: you must own the game
-and use your own disc. The port's own code (`port/`, `scripts/`, `docs/`)
-is under the MIT license (see [LICENSE](LICENSE)); the decompilation is not part
-of this repository.
+Unofficial fan project, not affiliated with or endorsed by Activision,
+Traveller's Tales, Nintendo or Sony. *Crash Bandicoot* is a trademark of its
+owners. No game files are included: you must own the game and use your own disc.
+The port's own code (`port/`, `scripts/`, `docs/`) is under the MIT license (see
+[LICENSE](LICENSE)); the decompilation is not part of this repository.
