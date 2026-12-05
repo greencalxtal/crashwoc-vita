@@ -10,14 +10,60 @@ faster and easier to install.
 
 | | |
 |---|---|
-| ![The hub](docs/images/hub.jpg) | ![Snow level](docs/images/snow.jpg) |
-| ![Main menu: language selector and FPS counter](docs/images/menu.jpg) | ![Pause > Options: screen mode, frame rate, FPS counter, language](docs/images/options.jpg) |
+| ![Main menu: language selector and FPS counter](docs/images/menu.jpg)  | ![Snow level](docs/images/snow.jpg) |
+| ![The hub](docs/images/hub.jpg) | ![Pause > Options: screen mode, frame rate, FPS counter, language](docs/images/options.jpg) |
 
 The game can be played from start to finish, with saves, music and sound. It is
 still a **beta** (v0.3.0-beta).
 
 > **No game files are included.** You need your own copy of the **USA GameCube
 > disc**.
+
+## Install
+
+### What you need
+
+- A PS Vita or PS TV with **HENkaku / Ensō** and **VitaShell**.
+- `libshacccg.suprx` installed (can be easily installed via [ShaRKBR33D](https://github.com/Rinnegatamante/ShaRKBR33D)
+- An image of **your own** USA disc (game ID `GCBE7D`) in `.iso`, `.gcm` or
+  `.ciso` format.
+- **2.5 GB** free on the memory card (1 GB once installed, if you then delete
+  the disc image).
+
+### Step 1: Get your disc image
+
+Get a copy of your own game in `.iso` format.
+
+If your image is `.rvz`, `.wia` or `.gcz`, you can convert it with the Dolphin
+emulator: right-click the game, choose *Convert File...* and pick **ISO**.
+
+### Step 2: Copy two files to the Vita
+
+Download `crashwoc.vpk` from [Releases](../../releases). Then open VitaShell,
+press **SELECT** to connect to your PC (USB or FTP) and copy:
+
+| File | Where to put it |
+|---|---|
+| Your disc image | `ux0:data/crashwoc/` (create the folder) |
+| `crashwoc.vpk` | Anywhere, for example `ux0:` |
+
+Put the image directly in that folder, not in a folder inside it.
+
+### Step 2: Install the game
+
+In VitaShell, select `crashwoc.vpk`, press **✕** and confirm. If it asks about
+extended permissions, accept.
+
+### Step 4: Start it
+
+Open the game from the home screen.
+
+- The first time, it copies and checks the game files. This takes about
+  6 minutes. You can stop with **○** and it will continue next time.
+- When it finishes, press **✕** to keep your disc image or **□** to delete it
+  and free space.
+
+That's it. Next time the game starts straight away.
 
 ## What this fork improves
 
@@ -58,58 +104,6 @@ the game does the rest.
 - A LiveArea bubble with its own icon, background and startup image.
 - *Crash Blast*, which needs a Game Boy Advance, is no longer shown in the menu.
 
-## Install
-
-### What you need
-
-- A PS Vita or PS TV with **HENkaku / Ensō** and **VitaShell**.
-- An image of **your own** USA disc (game ID `GCBE7D`) in `.iso`, `.gcm` or
-  `.ciso` format.
-- **2.5 GB** free on the memory card (1 GB once installed, if you then delete
-  the disc image).
-
-### Step 1: Prepare your Vita (only once)
-
-1. In *Settings > HENkaku Settings*, turn on **Enable Unsafe Homebrew**.
-2. Install [ShaRKBR33D](https://github.com/Rinnegatamante/ShaRKBR33D) and run it
-   once. It adds a system file the game needs (`libshacccg.suprx`).
-
-### Step 2: Get your disc image
-
-Make an image of your own disc, for example with
-[CleanRip](https://github.com/emukidid/cleanrip) on a Wii.
-
-If your image is `.rvz`, `.wia` or `.gcz`, convert it first: in the Dolphin
-emulator, right-click the game, choose *Convert File...* and pick **ISO**.
-
-### Step 3: Copy two files to the Vita
-
-Download `crashwoc.vpk` from [Releases](../../releases). Then open VitaShell,
-press **SELECT** to connect to your PC (USB or FTP) and copy:
-
-| File | Where to put it |
-|---|---|
-| Your disc image | `ux0:data/crashwoc/` (create the folder) |
-| `crashwoc.vpk` | Anywhere, for example `ux0:` |
-
-Put the image directly in that folder, not in a folder inside it.
-
-### Step 4: Install the game
-
-In VitaShell, select `crashwoc.vpk`, press **✕** and confirm. If it asks about
-extended permissions, accept.
-
-### Step 5: Start it
-
-Open the game from the home screen.
-
-- The first time, it copies and checks the game files. This takes about
-  6 minutes. You can stop with **○** and it will continue next time.
-- When it finishes, press **✕** to keep your disc image or **□** to delete it
-  and free space.
-
-That's it. Next time the game starts straight away.
-
 ### Updating
 
 Install the new `crashwoc.vpk` over the old one. Your game files and saves are
@@ -146,10 +140,10 @@ Press **START** and choose *Options*:
 
 | Problem | Solution |
 |---|---|
-| Black screen or crash at start | Run ShaRKBR33D (step 1) |
+| Black screen or crash at start | Install `libshacccg.suprx` via [ShaRKBR33D](https://github.com/Rinnegatamante/ShaRKBR33D |
 | "The game files are not on this console yet" | Put the disc image directly in `ux0:data/crashwoc/` and press ✕ |
 | "This is another disc" | Only the USA disc works |
-| "The disc image is compressed" | Convert it to ISO with Dolphin (step 2) |
+| "The disc image is compressed" | Convert it to ISO with Dolphin |
 | "The disc image is damaged or incomplete" | Copy it again, or make a new image |
 | "This file is not a GameCube disc image" | Use the USA disc image (`.iso`, `.gcm` or `.ciso`) |
 | "There is not enough free space on ux0:" | Free the amount shown and try again |
