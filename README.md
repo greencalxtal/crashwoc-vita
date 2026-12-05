@@ -36,6 +36,10 @@ These are the opening areas of those levels; other places can run slower. In the
 busiest scenes, the 3D picture is drawn at a slightly lower resolution to keep
 the speed up.
 
+![The hub at 58.5 fps, with the FPS counter on](docs/images/hub-fps.jpg)
+
+*The hub with the FPS counter on (58.5 fps in this shot).*
+
 - **Shorter loading:** a level loads in about 3 seconds instead of 10 or more.
 - **Fewer freezes:** the original paused for a second or so when new effects
   appeared, every time you played. Now a new effect is prepared only once, so
@@ -55,6 +59,12 @@ the game does the rest.
 - Better button layout for tiptoeing and showing the counters.
 - Vibration on PS TV with a DualShock 3 or 4 (not tested yet).
 - *Crash Blast*, which needs a Game Boy Advance, is no longer shown in the menu.
+
+| | |
+|---|---|
+| ![Main menu: language selector and FPS counter](docs/images/menu.jpg) | ![Pause > Options: screen mode, frame rate, FPS counter, language](docs/images/options.jpg) |
+
+*The main menu with the language selector, and the new options in pause.*
 
 ## Install
 
