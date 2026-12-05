@@ -59,6 +59,7 @@ the game does the rest.
 - Language selector for text and voices. It starts in your console's language.
 - Better button layout for tiptoeing and showing the counters.
 - Vibration on PS TV with a DualShock 3 or 4 (not tested yet).
+- A LiveArea bubble with its own icon, background and startup image.
 - *Crash Blast*, which needs a Game Boy Advance, is no longer shown in the menu.
 
 | | |
@@ -186,6 +187,7 @@ Your saves are in `ux0:data/crashwoc/save/`.
 - The [Crash Bandicoot: The Wrath of Cortex
   decompilation](https://github.com/denzi-gh/crashwoc-decomp-gc) and its
   contributors.
+- LiveArea art: the game's original artwork and fan art by VigorZzerotm.
 - [vitaGL](https://github.com/Rinnegatamante/vitaGL) and
   [ShaRKBR33D](https://github.com/Rinnegatamante/ShaRKBR33D) by Rinnegatamante.
 - [VitaSDK](https://vitasdk.org),
@@ -203,4 +205,6 @@ Unofficial fan project, not affiliated with or endorsed by Activision,
 Traveller's Tales, Nintendo or Sony. *Crash Bandicoot* is a trademark of its
 owners. No game files are included: you must own the game and use your own disc.
 The port's own code (`port/`, `scripts/`, `docs/`) is under the MIT license (see
-[LICENSE](LICENSE)); the decompilation is not part of this repository.
+[LICENSE](LICENSE)); the decompilation is not part of this repository. The
+LiveArea art and the screenshots are not covered by the MIT license: they
+belong to their authors and to the game's owners.

@@ -96,11 +96,12 @@ When `ppc2c` reports `static in C` errors (after adding functions to
 `recomp.txt`), run `tools/fix_statics.sh <build>/port_recomp_report.txt` and
 rebuild.
 
-LiveArea art (Vita, personal build): configure with
-`-DCWOC_LIVEAREA_DIR=<folder>` holding `icon0.png` (128x128), optional
-`pic0.png` (960x544), `splash.rgba` (raw 960x544 RGBA: boot splash shown by
-`port_splash.c` before vitaGL starts, at least 2 s), `bg.png` (840x500), `startup.png` (280x158) as 8-bit palette PNGs (`pngquant 256`) and
-`template.xml`.
+LiveArea art (Vita): the repository's `livearea/` folder is used by default;
+configure with `-DCWOC_LIVEAREA_DIR=<folder>` for another one. It holds
+`icon0.png` (128x128), optional `pic0.png` (960x544), `splash.rgba` (raw
+960x544 RGBA: boot splash shown by `port_splash.c` before vitaGL starts, at
+least 2 s), `bg.png` (840x500), `startup.png` (280x158) as 8-bit palette PNGs
+(`pngquant 256`) and `template.xml`.
 
 ## Running
 

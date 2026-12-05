@@ -335,7 +335,7 @@ if(PORT_VITA)
   set(VITA_TITLEID "CRWC00001")
   set(VITA_VERSION "00.30")
   vita_create_self(eboot.bin crashwoc UNSAFE)
-  # Optional LiveArea art (personal build, not in the repo): a folder with
+  # LiveArea art (the repository's livearea/ folder by default): a folder with
   # icon0.png (128x128), bg.png (840x500), startup.png (280x158), all 8-bit
   # palette PNGs, and template.xml
   set(CWOC_LIVEAREA_DIR "" CACHE PATH "folder with the LiveArea bubble images")

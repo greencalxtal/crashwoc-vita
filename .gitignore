@@ -6,6 +6,12 @@
 /dist/
 *.vpk
 __pycache__/
+# LiveArea working files (the final art in livearea/ is tracked)
+/livearea/art_options/
+/livearea/icon_variants/
+/livearea/*.jpeg
+/livearea/*.webp
+/livearea/crash_wrath_of_cortex_by_*
 # never commit game data
 *.iso
 *.gcm

@@ -22,4 +22,5 @@ SOFTWARE.
 
 This license covers the port's own code (port/, scripts/, docs/).
 It does not cover the Crash Bandicoot: The Wrath of Cortex decompilation
-(downloaded separately by scripts/setup_decomp.sh) nor any game data.
+(downloaded separately by scripts/setup_decomp.sh), the LiveArea art in
+livearea/, nor any game data.

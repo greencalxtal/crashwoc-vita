@@ -47,8 +47,9 @@ export VITASDK=/usr/local/vitasdk
 
 `build_vita.sh` runs the decompilation's `configure.py` and
 `ninja build/GCBE7D/config.json` (decomp-toolkit splits the DOL into assembly),
-then configures `port/` with CMake. LiveArea art: set
-`CWOC_LIVEAREA_DIR=<folder>` (see `port/README.md`).
+then configures `port/` with CMake. LiveArea art: the repository's `livearea/`
+folder is used by default; set `CWOC_LIVEAREA_DIR=<folder>` for another one
+(see `port/README.md`).
 
 PC build (development: checking that a change keeps the game the same,
 without a Vita; see [DEVELOPING.md](DEVELOPING.md)):
