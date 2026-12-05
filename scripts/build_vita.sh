@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Build crashwoc.vpk. Needs: VitaSDK (VITASDK set), Python 3 + pyelftools,
 # ninja, cmake, and your own GCBE7D main.dol at decomp/orig/GCBE7D/sys/main.dol
-# (crashwoc-extract --dol <path> writes it from your disc image).
+# (copy sys/main.dol from your disc image, or use the PC extractor kept in the
+# archive/extractor branch).
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 : "${VITASDK:?set VITASDK to your VitaSDK install}"

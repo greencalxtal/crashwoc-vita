@@ -1,14 +1,5 @@
 ---
 name: Bug report
-about: Create a report to help us improve
-title: ''
-labels: ''
-assignees: ''
-
----
-
----
-name: Bug report
 about: Report a problem with the PS Vita port
 title: "[Bug] "
 labels: bug
@@ -30,7 +21,7 @@ content. Issues containing them will be removed.
 
 ## Environment
 
-- **Version:** <!-- release tag + first 8 chars of the VPK sha256 (see SHA256SUMS.txt), e.g. v0.1.0-beta / 9ed4899f -->
+- **Version:** <!-- release tag + first 8 chars of the VPK sha256 (see SHA256SUMS.txt), e.g. v0.3.0-beta / 9ed4899f -->
 - **Vita model:** <!-- PS Vita 1000 (OLED) / 2000 (LCD) / PS TV -->
 - **Firmware / CFW:** <!-- e.g. 3.74, HENkaku + enso -->
 - **Plugins / overclock:** <!-- optional -->
@@ -38,7 +29,7 @@ content. Issues containing them will be removed.
 ## Where did it happen?
 
 - **Level:** <!-- hub and level name, e.g. Earth Crisis, level 5 / Coco bonus castle / final boss -->
-- **Problem type:** <!-- crash/freeze, graphics glitch, low framerate, audio/FMV, controls, gameplay/progress, save data, other -->
+- **Problem type:** <!-- crash/freeze, graphics glitch, low framerate, audio/FMV, controls, gameplay/progress, save data, installer/extraction, other -->
 
 ## What happened?
 

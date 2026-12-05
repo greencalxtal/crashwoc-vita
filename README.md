@@ -5,7 +5,8 @@ built on the community decompilation, and a fork of
 [the original Vita port](https://github.com/sebaz07/crashwoc-vita) that makes it
 faster and easier to install.
 
-**[Download](../../releases)** · [Install](#install) · [Controls](#controls) · [Help](#help)
+**[Download](../../releases)** · [Release notes](docs/RELEASE_NOTES.md) ·
+[Install](#install) · [Controls](#controls) · [Help](#help)
 
 | | |
 |---|---|
@@ -13,7 +14,7 @@ faster and easier to install.
 | ![Castle level](docs/images/castle.png) | ![Garden level](docs/images/garden.png) |
 
 The game can be played from start to finish, with saves, music and sound. It is
-still a **beta**.
+still a **beta** (v0.3.0-beta).
 
 > **No game files are included.** You need your own copy of the **USA GameCube
 > disc**.
@@ -159,12 +160,15 @@ Press **START** and choose *Options*:
 | "This is another disc" | Only the USA disc works |
 | "The disc image is compressed" | Convert it to ISO with Dolphin (step 2) |
 | "The disc image is damaged or incomplete" | Copy it again, or make a new image |
-| "There is not enough free space" | Free the amount shown and try again |
+| "This file is not a GameCube disc image" | Use the USA disc image (`.iso`, `.gcm` or `.ciso`) |
+| "There is not enough free space on ux0:" | Free the amount shown and try again |
+| "The files could not be written" | Check the free space on `ux0:` and try again |
+| "This installation is incomplete" | Install `crashwoc.vpk` again |
 
 ### Known issues
 
 - Not every level holds 60 FPS. If the speed changes too much, choose
-  **30 FPS** in the options.
+  **Frame rate: 30 FPS** in pause > Options.
 - Some crushing platforms in *Earth Crisis* may not appear.
 - *Crash Blast* is not available.
 

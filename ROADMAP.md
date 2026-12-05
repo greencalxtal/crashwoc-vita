@@ -19,8 +19,9 @@ Steps, in order:
 2. **Profile the slowest ones** with the tools in the repository
    (`CWOC_PCPROF`, `CWOC_PPCPROF`, `CWOC_GPUPROF`).
 3. **Work on what several levels share**, starting with the table below.
-4. **New shader starter set.** The current one was made for full-precision
-   shaders, so effects compile the first time they show up.
+4. **New shader starter set.** Done (2026-12-02): the seed was rebuilt for
+   the half-precision shaders. Effects that are not in the seed still compile
+   the first time they show up.
 
 | Idea | What it gives | Effort |
 |---|---|---|
@@ -31,11 +32,12 @@ Steps, in order:
 | Fewer GPU passes per frame | Count the passes and draws of each frame and merge or drop the ones not needed | medium |
 | The rest of the translated code in native C | ~1 ms a frame still runs through the PowerPC translator; each function is only switched when the game behaves exactly the same | medium |
 | Native compressed textures | Less memory and shorter loads; only where the picture stays the same | medium |
-| Fresher shader starter set | Fewer one-time hitches the first time an effect shows up | low |
+| Fresher shader starter set | Fewer one-time hitches the first time an effect shows up (the seed covers the benchmark scenes; other effects still compile once) | low |
 | No hitch when saving | Saving takes two frames of ~110 ms | low |
 
 Done: half-precision fragment shaders (*Castle* 50.3 → 57.5 fps; about 5 % of
-the pixels change by one colour level out of 255, fewer than 0.1 % by two).
+the pixels change by one colour level out of 255, fewer than 0.1 % by two),
+and the shader starter set rebuilt for them (2026-12-02).
 
 ## Fixes
 
@@ -47,10 +49,13 @@ the pixels change by one colour level out of 255, fewer than 0.1 % by two).
 
 | Idea | Notes | Effort |
 |---|---|---|
-| In-game installer | Copy the disc image to `ux0:data/crashwoc/`; the game extracts and verifies the files the first time it starts, so no PC tool is needed. Needs ~2.4 GB free while installing (0.9 GB after deleting the image) | medium |
 | Web extractor (WebAssembly) | A page that copies the files out of your own disc image, all in your browser (nothing is uploaded). Reuses the Go code kept in the `archive/extractor` branch. Open questions: RVZ images (decoding, or convert to ISO first), and where the files go (a ZIP download, since browsers cannot write folders freely) | medium |
 | *Crash Blast* (GBA minigame) | See below | medium–high |
-| Release with LiveArea art | Bubble, background and startup image in the released VPK | low |
+
+Done: the in-game installer (v0.2.0-beta: copy the disc image to
+`ux0:data/crashwoc/`, and the game extracts and checks the files the first
+time it starts) and the LiveArea art (v0.3.0-beta: bubble, background and
+startup image in the VPK).
 
 ## Crash Blast (GBA minigame)
 

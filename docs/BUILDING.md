@@ -35,8 +35,10 @@ Linux or WSL is recommended.
 
 # 2. your main.dol (from your disc image)
 mkdir -p decomp/orig/GCBE7D/sys
-./dist/crashwoc-extract --dol decomp/orig/GCBE7D/sys/main.dol "Crash (USA).iso"
-#    (or copy sys/main.dol extracted with Dolphin)
+#    copy sys/main.dol from the disc image (in Dolphin: right click on the
+#    game > Properties > Filesystem, or use its Extract Files option), or
+#    use the PC extractor kept in the archive/extractor branch:
+#    crashwoc-extract --dol decomp/orig/GCBE7D/sys/main.dol "Crash (USA).iso"
 
 # 3. VPK
 export VITASDK=/usr/local/vitasdk

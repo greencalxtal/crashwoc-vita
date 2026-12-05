@@ -1,5 +1,34 @@
 # Release notes
 
+## v0.3.0-beta
+
+Third beta of the PS Vita port: the same game as v0.2.0-beta, with the final
+documentation and the LiveArea art.
+
+### Files
+
+| File | What it is |
+|---|---|
+| `crashwoc.vpk` | The game for the Vita (install with VitaShell) |
+| `SHA256SUMS.txt` | Checksums |
+
+No game files are included: you need your own GameCube disc (USA, `GCBE7D`).
+
+### Highlights
+
+- LiveArea art in the VPK: bubble icon, background and startup image.
+- New README with screenshots of the menu, the options and the FPS counter.
+- The in-game installer, performance and controls of v0.2.0-beta are unchanged.
+
+### Known issues
+
+- Not every level holds 60 FPS. If the speed changes too much, choose
+  **Frame rate: 30 FPS** in pause > Options.
+- Some crushing platforms in *Earth Crisis* may not show up.
+- *Crash Blast* is not available on the Vita.
+
+Please report problems with `ux0:data/crashwoc/crashwoc.log`.
+
 ## v0.2.0-beta
 
 Second beta of the PS Vita port.
