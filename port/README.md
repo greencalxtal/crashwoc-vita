@@ -11,16 +11,18 @@ the identity outside the port).
 > `port_recomp.c` (machine-translated game functions). Both end up inside the
 > executable/VPK. Never commit them, never share the binaries or the VPK.
 
-## Status (2026-10-28)
+## Status (2026-12-05)
 
 | Area | State |
 |---|---|
-| PC build (Linux x86-32, SDL2 + GL 2.1) | builds, boots, renders the hub, Crash/Coco animated, controllable; warps into level 1 (`a\volcano`) and plays |
-| Vita build (VitaSDK, vitaGL) | runs on hardware: logos → hub → levels, controls work; hub 8–12 fps, levels 20–30 fps (VPK `980a2306`) |
+| PC build (Linux x86-32, SDL2 + GL 2.1) | builds and runs; used to check changes against the game (all levels, GX hashes and screenshots) |
+| Vita build (VitaSDK, vitaGL) | the whole game plays on hardware; 59–60 fps in the benchmark scenes at 444 MHz, 50–60 in the other levels tried |
 | Audio | sound effects (translated sssfx.s on an emulated AX/AM/ARAM) and DTK music/voice streams, SDL output 48 kHz (`src/port_audio.c`) |
-| Intro/title cut movie | plays on PC (logos, title menu, name entry); `.cut` byte-swapped in `gcutscn.c`; `CWOC_INTRO=0` skips |
+| Intro/title cut movie | plays (logos, title menu, name entry); `.cut` byte-swapped in `gcutscn.c`; `CWOC_INTRO=0` skips |
 | Memory card / saves | memcard.s translated on a file-backed CARD API (`src/port_card.c`): `<save dir>/card_a/` |
-| Pause menu | works (RESUME / OPTIONS / QUIT, 3D text) |
+| Pause menu | RESUME / OPTIONS / QUIT, with screen mode, frame rate, FPS counter, language and vibration |
+| Installer | copies and checks the game files from the player's disc image on the first start (`src/port_extract.c`) |
+| LiveArea | art in `livearea/`, packed into the VPK by default |
 | Performance | GX blocks batched into GL draws, vertices pre-transformed on the CPU, FTZ; `prof ms/frame` in the log |
 
 ## How it works
