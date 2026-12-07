@@ -18,6 +18,15 @@ the decompilation can compute something slightly different from the original
 code (for example `UpdateCrates`: broken checkpoint crates). Do not switch
 the port to such C without checking it as described below.
 
+Some decompiled code compares pointers with **absolute GameCube addresses**
+(for example the terrain scan stack's limit in `NewScanHandelFull`, written
+in the decomp as an offset from `debkeydata`). Those addresses only make
+sense with the GameCube's linker layout: on the port the comparison can
+silently reject every call and make whole features stop working (before the
+scan stack got its own port buffer, every handle-based terrain scan returned
+nothing and the Atlas-ball levels fell through the floor). When porting such
+code, give it its own buffer and bound it by that buffer's size.
+
 ## Every idea behind a switch
 
 Each idea is a `CWOC_*` environment variable whose default keeps the current
@@ -82,6 +91,11 @@ scripts/pc_run.py OUT --hash --shot 2400 --only castle,jungle_mv,hub_mv,earth_mv
   first frame and the GX calls that differ.
 - `--shot 2400` saves frame 2400 of every scene as a PPM;
   `scripts/ppm_diff.py A B --out diff.ppm` counts the pixels that differ.
+
+`scripts/pc_levels.py` is the quick smoke test: it starts every level
+(`0-37` by default), skips the story scene, and fails if the game crashes or
+if Crash keeps falling for several samples and more than 100 units (the
+bottomless-fall regression that the terrain scan stack fix addressed).
 
 `pc_run.py` compares every variant with the first one and exits with 1 if
 anything differs. Each scene takes a few seconds, so a change can be checked
