@@ -22,6 +22,7 @@ the identity outside the port).
 | Memory card / saves | memcard.s translated on a file-backed CARD API (`src/port_card.c`): `<save dir>/card_a/` |
 | Pause menu | RESUME / OPTIONS / QUIT, with screen mode, frame rate, FPS counter, language and vibration |
 | Installer | copies and checks the game files from the player's disc image on the first start (`src/port_extract.c`) |
+| Updates | at start, if online, offers the newest GitHub release, downloads and installs it with a helper bubble (`src/port_update.c`, `updater/`; `docs/AUTO_UPDATE.md`) |
 | LiveArea | art in `livearea/`, packed into the VPK by default |
 | Performance | GX blocks batched into GL draws, vertices pre-transformed on the CPU, FTZ; `prof ms/frame` in the log |
 
@@ -112,6 +113,7 @@ X/Space = A (jump), Z = B (spin), C = X, V = Y, Enter = Start, A/S/D = L/R/Z.
 
 Useful environment variables: `CWOC_SKIP_LOGOS=1`, `CWOC_INTRO=0` (skip the cut movie),
 `CWOC_LOG=file`, `CWOC_FRAMES=n` / `--frames n` (exit after n frames),
+`CWOC_UPDATE=0` (Vita: no update check at start; also `update-skip.txt`),
 `CWOC_SHOT_DIR` + `CWOC_SHOT_EVERY` (PPM screenshots),
 `CWOC_INPUT="START@100-103,SUP@150-400,A@200"` (scripted input),
 `CWOC_GXTRACE`, `CWOC_TEXDUMP`, `CWOC_DEBUGFS`, `CWOC_DUMPSHADERS`,

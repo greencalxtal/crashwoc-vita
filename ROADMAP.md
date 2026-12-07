@@ -50,6 +50,7 @@ and the shader starter set rebuilt for them (2026-12-02).
 | Idea | Notes | Effort |
 |---|---|---|
 | Web extractor (WebAssembly) | A page that copies the files out of your own disc image, all in your browser (nothing is uploaded). Reuses the Go code kept in the `archive/extractor` branch. Open questions: RVZ images (decoding, or convert to ISO first), and where the files go (a ZIP download, since browsers cannot write folders freely) | medium |
+| Update from GitHub Releases | At start, if there is a connection, offer the newest VPK, download it, verify it and install it with a helper bubble; never forced. Implemented in the current branch, waiting for the on-console test: `docs/AUTO_UPDATE.md` | medium |
 | *Crash Blast* (GBA minigame) | See below | medium–high |
 
 Done: the in-game installer (v0.2.0-beta: copy the disc image to

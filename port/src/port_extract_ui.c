@@ -1,26 +1,20 @@
 /* Vita: first start without the game files. Finds the player's own disc image
  * in ux0:data/crashwoc/, copies the files out of it (port_extract.c) with a
  * progress screen, and offers to delete the image. Runs before vitaGL: draws
- * straight on the display with the system font. With the files in place it
- * costs two file-system calls. */
+ * straight on the display with the system font (port_ui.c). With the files in
+ * place it costs two file-system calls. */
 #include "port.h"
 
 #ifdef PORT_VITA
 #include "port_extract.h"
+#include "port_ui.h"
 #include <dirent.h>
 #include <fcntl.h>
 #include <psp2/appmgr.h>
-#include <psp2/apputil.h>
 #include <psp2/ctrl.h>
-#include <psp2/display.h>
-#include <psp2/io/devctl.h>
 #include <psp2/io/fcntl.h>
 #include <psp2/kernel/processmgr.h>
-#include <psp2/kernel/sysmem.h>
 #include <psp2/kernel/threadmgr.h>
-#include <psp2/pgf.h>
-#include <psp2/sysmodule.h>
-#include <psp2/system_param.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -30,183 +24,6 @@
 
 #define EX_DIR "ux0:data/crashwoc"
 #define EX_MANIFEST "app0:manifest.csv"
-#define W 960
-#define H 544
-
-/* ---- drawing ---- */
-static SceUID g_blk[2] = {-1, -1};
-static uint32_t *g_fb[2], *g_px;
-static int g_back;
-static SceFontLibHandle g_lib;
-static SceFontHandle g_font;
-#define GLYPHS 256
-static struct glyph { uint8_t *px; short w, h, left, top, adv, known; } g_glyph[GLYPHS];
-
-static void *pgf_alloc(void *u, unsigned int n) { (void)u; return malloc(n); }
-static void pgf_free(void *u, void *p) { (void)u; free(p); }
-
-static int ui_open(void) {
-    SceFontNewLibParams np;
-    SceFontStyle style;
-    unsigned int err = 0;
-    int i, idx;
-    SceAppUtilInitParam ip;
-    SceAppUtilBootParam bp;
-    memset(&ip, 0, sizeof(ip));
-    memset(&bp, 0, sizeof(bp));
-    sceAppUtilInit(&ip, &bp);
-    for (i = 0; i < 2; i++) {
-        void *base = NULL;
-        g_blk[i] = sceKernelAllocMemBlock("extract ui", SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW,
-                                          (W * H * 4 + 0x3FFFF) & ~0x3FFFF, NULL);
-        if (g_blk[i] < 0 || sceKernelGetMemBlockBase(g_blk[i], &base) < 0) return -1;
-        g_fb[i] = base;
-    }
-    sceSysmoduleLoadModule(SCE_SYSMODULE_PGF);
-    memset(&np, 0, sizeof(np));
-    np.numFonts = 1;
-    np.allocFunc = pgf_alloc;
-    np.freeFunc = pgf_free;
-    g_lib = sceFontNewLib(&np, &err);
-    if (!g_lib || err) return -2;
-    sceFontSetResolution(g_lib, 128.0f, 128.0f);
-    memset(&style, 0, sizeof(style));
-    style.fontH = style.fontV = 10;
-    style.fontLanguage = SCE_FONT_LANGUAGE_LATIN;
-    idx = sceFontFindOptimumFont(g_lib, &style, &err);
-    if (idx < 0 || err) return -3;
-    g_font = sceFontOpen(g_lib, idx, 0, &err);
-    return g_font && !err ? 0 : -4;
-}
-
-static void ui_close(void) {
-    int i;
-    for (i = 0; i < GLYPHS; i++) free(g_glyph[i].px);
-    memset(g_glyph, 0, sizeof(g_glyph));
-    if (g_font) sceFontClose(g_font);
-    if (g_lib) sceFontDoneLib(g_lib);
-    sceSysmoduleUnloadModule(SCE_SYSMODULE_PGF);
-    g_font = NULL;
-    g_lib = NULL;
-    sceDisplaySetFrameBuf(NULL, SCE_DISPLAY_SETBUF_NEXTFRAME);
-    sceDisplayWaitVblankStart();
-    sceDisplayWaitVblankStart();
-    for (i = 0; i < 2; i++)
-        if (g_blk[i] >= 0) sceKernelFreeMemBlock(g_blk[i]);
-}
-
-static struct glyph *glyph_get(unsigned c) {
-    struct glyph *g;
-    SceFontCharInfo ci;
-    SceFontGlyphImage gi;
-    if (c >= GLYPHS) c = '?';
-    g = &g_glyph[c];
-    if (g->known) return g;
-    g->known = 1;
-    if (sceFontGetCharInfo(g_font, c, &ci) < 0) return g;
-    g->adv = (short)((ci.sfp26AdvanceH + 32) >> 6);
-    if (!ci.bitmapWidth || !ci.bitmapHeight || ci.bitmapWidth > 128 || ci.bitmapHeight > 128) return g;
-    g->px = calloc(ci.bitmapWidth, ci.bitmapHeight);
-    if (!g->px) return g;
-    memset(&gi, 0, sizeof(gi));
-    gi.pixelFormat = SCE_FONT_PIXELFORMAT_8;
-    gi.bufWidth = gi.bytesPerLine = (unsigned short)ci.bitmapWidth;
-    gi.bufHeight = (unsigned short)ci.bitmapHeight;
-    gi.bufferPtr = (unsigned int)g->px;
-    if (sceFontGetCharGlyphImage(g_font, c, &gi) < 0) return g;
-    g->w = (short)ci.bitmapWidth;
-    g->h = (short)ci.bitmapHeight;
-    g->left = (short)ci.bitmapLeft;
-    g->top = (short)ci.bitmapTop;
-    return g;
-}
-
-static void rect(int x, int y, int w, int h, uint32_t c) {
-    int i, j;
-    for (j = y; j < y + h; j++)
-        for (i = x; i < x + w; i++) g_px[j * W + i] = c;
-}
-
-/* UTF-8, Latin-1 range; '\n' starts a new line. Colours are 0xAABBGGRR. */
-static int text(int x, int y, uint32_t col, const char *s) {
-    int pen = x;
-    while (*s) {
-        unsigned c = (unsigned char)*s++;
-        struct glyph *g;
-        int i, j;
-        if (c >= 0xC0 && (*s & 0xC0) == 0x80) c = (c & 0x1F) << 6 | (*s++ & 0x3F);
-        if (c == '\n') { pen = x; y += 34; continue; }
-        g = glyph_get(c);
-        for (j = 0; j < g->h; j++) {
-            int py = y - g->top + j;
-            if (py < 0 || py >= H) continue;
-            for (i = 0; i < g->w; i++) {
-                int px = pen + g->left + i, a = g->px[j * g->w + i], k;
-                uint32_t out = 0xFF000000u, bg;
-                if (!a || px < 0 || px >= W) continue;
-                bg = 0xFF2A1B14u; /* every text sits on the plain background */
-                for (k = 0; k < 24; k += 8) {
-                    int f = (int)(col >> k & 255), b = (int)(bg >> k & 255);
-                    out |= (uint32_t)(b + (f - b) * a / 255) << k;
-                }
-                g_px[py * W + px] = out;
-            }
-        }
-        pen += g->adv;
-    }
-    return y;
-}
-
-#define C_TEXT 0xFFF0F0F0u
-#define C_DIM 0xFFB0A8A0u
-#define C_TITLE 0xFF30A8FFu
-
-static void frame_begin(void) {
-    g_back ^= 1;
-    g_px = g_fb[g_back];
-    rect(0, 0, W, H, 0xFF2A1B14u);
-    rect(0, 0, W, 6, C_TITLE);
-    text(60, 78, C_TITLE, "Crash Bandicoot: The Wrath of Cortex");
-}
-
-static void frame_end(void) {
-    SceDisplayFrameBuf fb;
-    memset(&fb, 0, sizeof(fb));
-    fb.size = sizeof(fb);
-    fb.base = g_px;
-    fb.pitch = fb.width = W;
-    fb.height = H;
-    fb.pixelformat = SCE_DISPLAY_PIXELFORMAT_A8B8G8R8;
-    sceDisplaySetFrameBuf(&fb, SCE_DISPLAY_SETBUF_NEXTFRAME);
-    sceDisplayWaitVblankStart();
-    /* no suspend while this screen is up */
-    sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DEFAULT);
-}
-
-static unsigned pressed(void) {
-    static unsigned prev = ~0u; /* a button held since before does not count */
-    SceCtrlData p;
-    unsigned b, hit;
-    memset(&p, 0, sizeof(p));
-    sceCtrlPeekBufferPositive(0, &p, 1);
-    b = p.buttons;
-    hit = b & ~prev;
-    prev = b;
-    return hit;
-}
-
-/* a message until one of the buttons */
-static unsigned message(const char *body, const char *keys, unsigned mask) {
-    unsigned hit;
-    do {
-        frame_begin();
-        text(60, 150, C_TEXT, body);
-        text(60, 480, C_DIM, keys);
-        frame_end();
-        hit = pressed() & mask;
-    } while (!hit);
-    return hit;
-}
 
 static void quit(void) {
     port_log("extract: left by the player");
@@ -294,19 +111,18 @@ static int run(struct ex_image *im, const char *root, struct ex_state *out) {
         uint64_t all = im->total + (uint64_t)im->count * FILE_COST;
         uint64_t done = j.st.done + (uint64_t)j.st.files * FILE_COST, el = sceKernelGetProcessTimeWide() - t0;
         int pct = (int)(done * 100 / all);
-        frame_begin();
-        text(60, 150, C_TEXT, ("Copying the game files from your disc image.\nThis is done only once."));
-        rect(60, 268, 840, 28, 0xFF4A3A30u);
-        rect(62, 270, (int)(836 * done / all), 24, C_TITLE);
+        port_ui_begin();
+        port_ui_text(60, 150, PORT_UI_TEXT, ("Copying the game files from your disc image.\nThis is done only once."));
+        port_ui_progress(60, 268, 840, 28, done, all);
         if (done > (16u << 20) && el > 5000000) {
             unsigned left = (unsigned)((double)el / 1e6 * (double)(all - done) / (double)done);
             snprintf(s, sizeof(s), ("%d %%     %u:%02u left"), pct, left / 60, left % 60);
         } else snprintf(s, sizeof(s), "%d %%", pct);
-        text(60, 340, C_TEXT, s);
-        text(60, 480, C_DIM, j.st.cancel ? ("Stopping...")
-                                         : ("O: stop (it continues the next time)"));
-        frame_end();
-        if (pressed() & SCE_CTRL_CIRCLE) j.st.cancel = 1;
+        port_ui_text(60, 340, PORT_UI_TEXT, s);
+        port_ui_text(60, 480, PORT_UI_DIM, j.st.cancel ? ("Stopping...")
+                                                       : ("O: stop (it continues the next time)"));
+        port_ui_end();
+        if (port_ui_pressed() & SCE_CTRL_CIRCLE) j.st.cancel = 1;
         sceKernelDelayThread(100 * 1000);
     }
     sceKernelWaitThreadEnd(th, NULL, NULL);
@@ -342,9 +158,9 @@ void port_extract_vita(void) {
     if (stat(marker, &sb) != 0 && has_files(root)) return;
 
     mkdir(EX_DIR, 0777);
-    if ((rc = ui_open()) != 0) {
+    if ((rc = port_ui_open()) != 0) {
         port_log("extract: no screen (%d)", rc);
-        ui_close();
+        port_ui_close();
         return;
     }
     port_log("extract: no game files in '%s'", root);
@@ -357,8 +173,8 @@ void port_extract_vita(void) {
                 snprintf(s, sizeof(s), ("There is not enough free space on ux0:.\n\nNeeded: %u MB more."),
                          (unsigned)((need - room + 0xFFFFF) >> 20));
                 ex_close(&im);
-                b = message(s, ("X: try again     O: leave"),
-                            SCE_CTRL_CROSS | SCE_CTRL_CIRCLE);
+                b = port_ui_message(s, ("X: try again     O: leave"),
+                                    SCE_CTRL_CROSS | SCE_CTRL_CIRCLE);
                 if (b & SCE_CTRL_CIRCLE) quit();
                 continue;
             }
@@ -370,16 +186,16 @@ void port_extract_vita(void) {
             if (rc == EX_CANCELLED) quit();
             if (rc == EX_OK) break;
         }
-        b = message(error_text(rc), ("X: try again     O: leave"),
-                    SCE_CTRL_CROSS | SCE_CTRL_CIRCLE);
+        b = port_ui_message(error_text(rc), ("X: try again     O: leave"),
+                            SCE_CTRL_CROSS | SCE_CTRL_CIRCLE);
         if (b & SCE_CTRL_CIRCLE) quit();
     }
     if (st.bad || st.missing) {
         snprintf(s, sizeof(s), ("The disc image is not a good one:\n%d files are damaged and %d are missing.\n\n"
                                   "The game may stop working at some point.\nBetter make a new image from your disc."),
                  st.bad, st.missing);
-        b = message(s, ("X: play anyway     O: leave"),
-                    SCE_CTRL_CROSS | SCE_CTRL_CIRCLE);
+        b = port_ui_message(s, ("X: play anyway     O: leave"),
+                            SCE_CTRL_CROSS | SCE_CTRL_CIRCLE);
         if (b & SCE_CTRL_CIRCLE) quit(); /* the marker stays: asked again */
         unlink(marker);
     } else {
@@ -388,14 +204,14 @@ void port_extract_vita(void) {
         snprintf(s, sizeof(s), ("All the game files are ready and checked.\n\n"
                                   "The disc image is no longer needed on the console:\n%s\n"
                                   "Delete it to free %u MB?"), image, (unsigned)(im.file_size >> 20));
-        b = message(s, ("X: keep it and play     Square: delete it and play"),
-                    SCE_CTRL_CROSS | SCE_CTRL_SQUARE);
+        b = port_ui_message(s, ("X: keep it and play     Square: delete it and play"),
+                            SCE_CTRL_CROSS | SCE_CTRL_SQUARE);
         if (b & SCE_CTRL_SQUARE) {
             rc = unlink(image);
             port_log("extract: image deleted (%d)", rc);
         }
     }
-    ui_close();
+    port_ui_close();
 }
 #else
 void port_extract_vita(void) {}

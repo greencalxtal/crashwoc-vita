@@ -115,6 +115,11 @@ That's it. Next time the game starts straight away.
 Install the new `crashwoc.vpk` over the old one. Your game files and saves are
 kept, also if you come from the original port.
 
+With the console online, the game also offers the update when it starts
+(**X** to update, **O** not now, **SELECT** to skip that version): it
+downloads, checks and installs the new VPK and opens the game again, without a
+PC. See [docs/AUTO_UPDATE.md](docs/AUTO_UPDATE.md).
+
 ## Controls
 
 | PS Vita | Action |

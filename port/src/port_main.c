@@ -217,6 +217,14 @@ int main(int argc, char **argv) {
         extern void port_splash_show(void);
         port_splash_show(); /* Vita: boot image while the port starts */
     }
+    {
+        extern void port_update_start(void);
+        port_update_start(); /* Vita: offer a newer release, if online */
+    }
+    {
+        extern void port_splash_resume(void);
+        port_splash_resume(); /* the update prompt may have used the display */
+    }
     /* Flush denormals to zero (GameCube games typically run the FPU in
      * non-IEEE mode). Game data contains denormal floats, and handling them
      * at full IEEE precision made the vertex path ~4x slower. */

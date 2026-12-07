@@ -8,6 +8,13 @@ if(DEFINED ENV{VITASDK} AND PORT_VITA)
 endif()
 
 project(crashwoc_port C)
+# Update from GitHub Releases (port/src/port_update.c). CWOC_VERSION is what
+# the game compares with the newest release tag, so it has to match the tag
+# (v<CWOC_VERSION>) and be bumped with VITA_VERSION when releasing.
+set(CWOC_VERSION "0.3.1-beta" CACHE STRING "version of this build, as in the release tag (without the v)")
+set(CWOC_REPO "greencalxtal/crashwoc-vita" CACHE STRING "GitHub repository the updater reads")
+set(CWOC_CACERT "${CMAKE_CURRENT_SOURCE_DIR}/data/cacert.pem" CACHE FILEPATH "CA bundle for the HTTPS update check")
+
 # clang builds: compile_commands.json, read by gen_dol_data.py's type probe
 if(CMAKE_C_COMPILER_ID MATCHES "Clang")
   set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -199,7 +206,13 @@ if(PORT_VITA)
   # PS Vita (VitaSDK): vitaGL for rendering (GLSL translated at runtime, needs
   # libshacccg.suprx on the console), sceCtrl for input, SDL2 only for timers.
   include("$ENV{VITASDK}/share/vita.cmake" REQUIRED)
-  target_compile_definitions(cwoc_objs PRIVATE PORT_VITA=1)
+  set(VITA_APP_NAME "Crash WOC")
+  set(VITA_TITLEID "CRWC00001")
+  set(VITA_VERSION "00.31")
+  target_compile_definitions(cwoc_objs PRIVATE PORT_VITA=1
+    CWOC_VERSION="${CWOC_VERSION}" CWOC_REPO="${CWOC_REPO}" CWOC_TITLEID="${VITA_TITLEID}")
+  target_compile_definitions(crashwoc PRIVATE
+    CWOC_VERSION="${CWOC_VERSION}" CWOC_REPO="${CWOC_REPO}" CWOC_TITLEID="${VITA_TITLEID}")
   # PORT_VITAGL_DIR: a vitaGL built by scripts/build_vitagl.sh (lib/ and
   # include/), linked instead of the VitaSDK one (adds the shader disk cache)
   set(PORT_VITAGL_DIR "" CACHE PATH "vitaGL from scripts/build_vitagl.sh (empty: the VitaSDK one)")
@@ -317,7 +330,11 @@ if(PORT_VITA)
     SDL2 SceKernelDmacMgr_stub SceGxm_stub SceDisplay_stub SceCtrl_stub SceSysmem_stub SceAppMgr_stub
     SceAppUtil_stub SceSysmodule_stub SceCommonDialog_stub SceIme_stub SceAudio_stub
     SceAudioIn_stub SceTouch_stub SceHid_stub SceMotion_stub ScePower_stub SceProcessmgr_stub
-    ScePgf_stub SceRtc_stub stdc++ pthread m c)
+    ScePgf_stub SceRtc_stub
+    # update check (port_update.c): GitHub over HTTPS with the SDK's libcurl
+    # (OpenSSL 1.1.1 backend) and the promoter, for the updater bubble
+    curl ssl crypto z zstd SceNet_stub SceNetCtl_stub ScePromoterUtil_stub
+    stdc++ pthread m c)
   if(CWOC_GPUPROF)
     # client libraries from psp2-cex-gpues4-prof (CMAKE_PREFIX_PATH: its install
     # prefix). Only the GXM observer: its --wrap options put every sceGxm call of
@@ -331,9 +348,6 @@ if(PORT_VITA)
     target_link_libraries(crashwoc psp2_gpuprof::client psp2_gpuprof::gxm ${GPUPROF_STUB} ScePower_stub)
     message(STATUS "GPU profiler capture: on (${GPUPROF_STUB})")
   endif()
-  set(VITA_APP_NAME "Crash WOC")
-  set(VITA_TITLEID "CRWC00001")
-  set(VITA_VERSION "00.31")
   vita_create_self(eboot.bin crashwoc UNSAFE)
   # LiveArea art (the repository's livearea/ folder by default): a folder with
   # icon0.png (128x128), bg.png (840x500), startup.png (280x158), all 8-bit
@@ -371,6 +385,50 @@ if(PORT_VITA)
     foreach(f ${_seed_files})
       list(APPEND CWOC_VPK_FILES FILE "${CWOC_SHADER_SEED}/${f}" shaders/${f})
     endforeach()
+  endif()
+  # The updater bubble (port/updater/main.c): a tiny app the game installs when
+  # it has downloaded an update, because a running title cannot promote the new
+  # package over itself. Its eboot and param.sfo are packed in the game VPK
+  # (app0:updater/) and copied from there to ux0:data/cwoc_upd when needed.
+  add_executable(crashwoc_updater
+    ${CMAKE_CURRENT_SOURCE_DIR}/updater/main.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/port_ui.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/port_promote.c)
+  target_include_directories(crashwoc_updater PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+  target_compile_definitions(crashwoc_updater PRIVATE PORT_VITA=1
+    CWOC_TITLEID="${VITA_TITLEID}" CWOC_VERSION="${CWOC_VERSION}")
+  target_compile_options(crashwoc_updater PRIVATE -O2 -g -fno-short-enums)
+  # vita-elf-create appends its module data at the end of the text segment and
+  # fails when it meets the data segment: reserve room, as the main target does
+  target_link_options(crashwoc_updater PRIVATE -Wl,--no-enum-size-warning -Wl,--defsym,__sce_headroom=0x2000)
+  target_link_libraries(crashwoc_updater
+    SceCtrl_stub SceDisplay_stub ScePgf_stub SceAppUtil_stub SceAppMgr_stub
+    SceSysmodule_stub ScePromoterUtil_stub SceKernelDmacMgr_stub ScePower_stub c)
+  vita_create_self(updater_eboot.bin crashwoc_updater UNSAFE)
+  # the file is a byproduct of the -self target (CMake >= 3.20); build it first
+  if(CMAKE_VERSION VERSION_LESS 3.20)
+    set(_updater_self_target updater_eboot.bin)
+  else()
+    set(_updater_self_target updater_eboot.bin-self)
+  endif()
+  set(_updater_payload "${CMAKE_CURRENT_BINARY_DIR}/updater_payload")
+  add_custom_command(
+    OUTPUT "${_updater_payload}/eboot.bin" "${CMAKE_CURRENT_BINARY_DIR}/updater_param.sfo"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${_updater_payload}"
+    COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_BINARY_DIR}/updater_eboot.bin" "${_updater_payload}/eboot.bin"
+    COMMAND ${VITA_MKSFOEX} -s TITLE_ID=CRWCUPD01 -s APP_VER=${VITA_VERSION} "Crash WOC Updater"
+            "${CMAKE_CURRENT_BINARY_DIR}/updater_param.sfo"
+    DEPENDS ${_updater_self_target}
+    COMMENT "Updater payload (eboot.bin + param.sfo)"
+    VERBATIM)
+  list(APPEND CWOC_VPK_FILES
+    FILE "${_updater_payload}/eboot.bin" updater/eboot.bin
+    FILE "${CMAKE_CURRENT_BINARY_DIR}/updater_param.sfo" updater/param.sfo)
+  # CA bundle for HTTPS: the console has no certificate store for libcurl
+  if(EXISTS "${CWOC_CACERT}")
+    list(APPEND CWOC_VPK_FILES FILE "${CWOC_CACERT}" cacert.pem)
+  else()
+    message(FATAL_ERROR "CWOC_CACERT: no CA bundle at ${CWOC_CACERT} (needed for the HTTPS update check)")
   endif()
   vita_create_vpk(crashwoc.vpk ${VITA_TITLEID} eboot.bin
     VERSION ${VITA_VERSION}

@@ -16,6 +16,7 @@
 #define SPLASH_MIN_US 2000000ull
 
 static SceUID g_splash_blk = -1;
+static void *g_splash_px;
 static unsigned long long g_splash_t0;
 
 void port_splash_show(void) {
@@ -38,6 +39,7 @@ void port_splash_show(void) {
         g_splash_blk = -1;
         return;
     }
+    g_splash_px = base;
     memset(&fb, 0, sizeof(fb));
     fb.size = sizeof(fb);
     fb.base = base;
@@ -48,6 +50,21 @@ void port_splash_show(void) {
     sceDisplaySetFrameBuf(&fb, SCE_DISPLAY_SETBUF_NEXTFRAME);
     g_splash_t0 = sceKernelGetProcessTimeWide();
     port_log("splash: shown");
+}
+
+/* puts the splash back after another screen (the update prompt) used the
+ * display; does nothing when the build has no splash.rgba */
+void port_splash_resume(void) {
+    SceDisplayFrameBuf fb;
+    if (g_splash_blk < 0 || !g_splash_px) return;
+    memset(&fb, 0, sizeof(fb));
+    fb.size = sizeof(fb);
+    fb.base = g_splash_px;
+    fb.pitch = SPLASH_W;
+    fb.pixelformat = SCE_DISPLAY_PIXELFORMAT_A8B8G8R8;
+    fb.width = SPLASH_W;
+    fb.height = SPLASH_H;
+    sceDisplaySetFrameBuf(&fb, SCE_DISPLAY_SETBUF_NEXTFRAME);
 }
 
 /* before vitaGL takes the display: make sure the splash was up long enough */
@@ -63,9 +80,11 @@ void port_splash_free(int frame) {
     if (g_splash_blk < 0 || frame < 30) return;
     sceKernelFreeMemBlock(g_splash_blk);
     g_splash_blk = -1;
+    g_splash_px = NULL;
 }
 #else
 void port_splash_show(void) {}
+void port_splash_resume(void) {}
 void port_splash_hold(void) {}
 void port_splash_free(int frame) { (void)frame; }
 #endif
