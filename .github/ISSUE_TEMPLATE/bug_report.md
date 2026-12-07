@@ -21,7 +21,7 @@ content. Issues containing them will be removed.
 
 ## Environment
 
-- **Version:** <!-- release tag + first 8 chars of the VPK sha256 (see SHA256SUMS.txt), e.g. v0.3.0-beta / 9ed4899f -->
+- **Version:** <!-- release tag + first 8 chars of the VPK sha256 (see SHA256SUMS.txt), e.g. v0.3.1-beta / 8dd4d019 -->
 - **Vita model:** <!-- PS Vita 1000 (OLED) / 2000 (LCD) / PS TV -->
 - **Firmware / CFW:** <!-- e.g. 3.74, HENkaku + enso -->
 - **Plugins / overclock:** <!-- optional -->

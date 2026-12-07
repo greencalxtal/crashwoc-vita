@@ -1,5 +1,41 @@
 # Release notes
 
+## v0.3.1-beta
+
+Fourth beta of the PS Vita port: a fix for the levels where Crash fell through
+the floor. The rest of the game is the same as v0.3.0-beta.
+
+### Files
+
+| File | What it is |
+|---|---|
+| `crashwoc.vpk` | The game for the Vita (install with VitaShell) |
+| `SHA256SUMS.txt` | Checksums |
+
+No game files are included: you need your own GameCube disc (USA, `GCBE7D`).
+
+### Fixes
+
+- Fixed the first world's level 3 (*Bamboozled*), the first world's boss
+  (*Rumble in the Roks*) and the other Atlas-ball levels (*Eskimo Roll*,
+  *Medieval Madness*, *Solar Bowler*): Crash no longer spawns or falls below
+  the map and dies.
+- No more death loop in the first boss encounter or when the opening story
+  scene leads into one of those levels.
+- Terrain scans use their own scratch buffer in the port instead of a limit
+  based on GameCube addresses.
+- Added `scripts/pc_levels.py`, a smoke test for every level (no crash, no
+  bottomless fall).
+
+### Known issues
+
+- Not every level holds 60 FPS. If the speed changes too much, choose
+  **Frame rate: 30 FPS** in pause > Options.
+- Some crushing platforms in *Earth Crisis* may not show up.
+- *Crash Blast* is not available on the Vita.
+
+Please report problems with `ux0:data/crashwoc/crashwoc.log`.
+
 ## v0.3.0-beta
 
 Third beta of the PS Vita port: the same game as v0.2.0-beta, with the final

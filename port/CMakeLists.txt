@@ -333,7 +333,7 @@ if(PORT_VITA)
   endif()
   set(VITA_APP_NAME "Crash WOC")
   set(VITA_TITLEID "CRWC00001")
-  set(VITA_VERSION "00.30")
+  set(VITA_VERSION "00.31")
   vita_create_self(eboot.bin crashwoc UNSAFE)
   # LiveArea art (the repository's livearea/ folder by default): a folder with
   # icon0.png (128x128), bg.png (840x500), startup.png (280x158), all 8-bit

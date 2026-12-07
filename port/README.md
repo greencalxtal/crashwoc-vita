@@ -11,7 +11,7 @@ the identity outside the port).
 > `port_recomp.c` (machine-translated game functions). Both end up inside the
 > executable/VPK. Never commit them, never share the binaries or the VPK.
 
-## Status (2026-12-05)
+## Status (2026-12-07)
 
 | Area | State |
 |---|---|
