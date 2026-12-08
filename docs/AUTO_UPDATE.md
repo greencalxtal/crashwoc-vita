@@ -1,10 +1,9 @@
 # Updating the game from GitHub Releases
 
-**Status:** implemented (2026-12-07); tested on the PC, waiting for the test on
-a real console. At start, if the console is online, the game offers a newer
-release, downloads it, verifies it and installs it through a tiny helper
-bubble. The update is never forced and never installed without the player
-choosing it.
+**Status:** implemented (2026-12-07) and tested on a real console (2026-12-08).
+At start, if the console is online, the game offers a newer release, downloads
+it, verifies it and installs it through a tiny helper bubble. The update is
+never forced and never installed without the player choosing it.
 
 ## What the player sees
 
@@ -68,8 +67,8 @@ by the game on its next start (`scePromoterUtilityDeletePkg`).
 | `scripts/test_update.py` | PC test of the version/feed/checksum helpers |
 
 `CWOC_VERSION` is compared with the release tag, so it has to match the tag:
-`v0.3.1-beta` ↔ `-DCWOC_VERSION=0.3.1-beta`. Bump it together with
-`VITA_VERSION` (`00.31`) when releasing. `CWOC_REPO` selects the repository
+`v0.3.2-beta` ↔ `-DCWOC_VERSION=0.3.2-beta`. Bump it together with
+`VITA_VERSION` (`00.32`) when releasing. `CWOC_REPO` selects the repository
 (`greencalxtal/crashwoc-vita`).
 
 ## Size
@@ -78,7 +77,7 @@ Measured on the release build (`CWOC_LTO=ON`):
 
 | | before | after |
 |---|---|---|
-| VPK | 2,731,796 B | 4,462,068 B |
+| VPK | 2,731,796 B | 4,516,505 B |
 | `eboot.bin` | 2,246,583 B | 3,978,011 B |
 | updater `eboot.bin` | — | 56,660 B |
 | `cacert.pem` | — | 7,882 B |

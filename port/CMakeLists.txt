@@ -11,7 +11,7 @@ project(crashwoc_port C)
 # Update from GitHub Releases (port/src/port_update.c). CWOC_VERSION is what
 # the game compares with the newest release tag, so it has to match the tag
 # (v<CWOC_VERSION>) and be bumped with VITA_VERSION when releasing.
-set(CWOC_VERSION "0.3.1-beta" CACHE STRING "version of this build, as in the release tag (without the v)")
+set(CWOC_VERSION "0.3.2-beta" CACHE STRING "version of this build, as in the release tag (without the v)")
 set(CWOC_REPO "greencalxtal/crashwoc-vita" CACHE STRING "GitHub repository the updater reads")
 set(CWOC_CACERT "${CMAKE_CURRENT_SOURCE_DIR}/data/cacert.pem" CACHE FILEPATH "CA bundle for the HTTPS update check")
 
@@ -208,7 +208,7 @@ if(PORT_VITA)
   include("$ENV{VITASDK}/share/vita.cmake" REQUIRED)
   set(VITA_APP_NAME "Crash WOC")
   set(VITA_TITLEID "CRWC00001")
-  set(VITA_VERSION "00.31")
+  set(VITA_VERSION "00.32")
   target_compile_definitions(cwoc_objs PRIVATE PORT_VITA=1
     CWOC_VERSION="${CWOC_VERSION}" CWOC_REPO="${CWOC_REPO}" CWOC_TITLEID="${VITA_TITLEID}")
   target_compile_definitions(crashwoc PRIVATE

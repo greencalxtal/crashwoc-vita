@@ -1,5 +1,48 @@
 # Release notes
 
+## v0.3.2-beta
+
+Fifth beta of the PS Vita port: the game can now update itself from GitHub
+Releases. The rest of the game is the same as v0.3.1-beta. The updater was
+tested on a real console with the previous release.
+
+### Files
+
+| File | What it is |
+|---|---|
+| `crashwoc.vpk` | The game for the Vita (install with VitaShell) |
+| `SHA256SUMS.txt` | Checksums |
+
+No game files are included: you need your own GameCube disc (USA, `GCBE7D`).
+
+### Updating from the game
+
+- At start, if the console is online and there is a newer release, the game
+  offers it on one screen: `X: update now`, `O: not now`,
+  `SELECT: skip this version`. The update is never forced.
+- "Update now" downloads the VPK over HTTPS, checks its SHA-256 against the
+  release's `SHA256SUMS.txt`, unpacks it and installs a small helper bubble
+  that installs the new version and opens the game again.
+- Saves (`ux0:data/crashwoc/save`) and the extracted game files
+  (`ux0:data/crashwoc/files`) are kept.
+- "Not now" asks again next start. "Skip this version" remembers that release
+  in `ux0:data/crashwoc/update-skip.txt`.
+- Offline, in airplane mode, or with `CWOC_UPDATE=0` in
+  `ux0:data/crashwoc/env.txt`, the check is skipped silently.
+- If anything fails, the downloaded VPK is kept at
+  `ux0:data/crashwoc/update/crashwoc.vpk` for a manual install with VitaShell.
+
+### Known issues
+
+- The update screen is in English, like the first-run installer.
+- Not every level holds 60 FPS. If the speed changes too much, choose
+  **Frame rate: 30 FPS** in pause > Options.
+- Some crushing platforms in *Earth Crisis* may not show up.
+- *Crash Blast* is not available on the Vita.
+
+Please report problems with `ux0:data/crashwoc/crashwoc.log` and
+`ux0:data/crashwoc/updater.log`.
+
 ## v0.3.1-beta
 
 Fourth beta of the PS Vita port: a fix for the levels where Crash fell through
