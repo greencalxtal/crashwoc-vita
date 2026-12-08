@@ -1,5 +1,39 @@
 # Release notes
 
+## v0.4.0
+
+The first-run and update screens are redesigned. The game itself is the same
+as v0.3.2-beta.
+
+### Files
+
+| File | What it is |
+|---|---|
+| `crashwoc.vpk` | The game for the Vita (install with VitaShell) |
+| `SHA256SUMS.txt` | Checksums |
+
+No game files are included: you need your own GameCube disc (USA, `GCBE7D`).
+
+### Changes
+
+- The copy screen (first start) and the update screens share one new design:
+  a sober look with the game's orange as the only accent, larger headings,
+  wrapped text, and the Vita's own X, O, square and triangle shapes on the
+  buttons.
+- Every message says what happened and what the button does. The texts are
+  in English, like the rest of the Vita screens.
+- Progress shows the percentage and, once it is known, the time left.
+
+### Known issues
+
+- Not every level holds 60 FPS. If the speed changes too much, choose
+  **Frame rate: 30 FPS** in pause > Options.
+- Some crushing platforms in *Earth Crisis* may not show up.
+- *Crash Blast* is not available on the Vita.
+
+Please report problems with `ux0:data/crashwoc/crashwoc.log` and
+`ux0:data/crashwoc/updater.log`.
+
 ## v0.3.2-beta
 
 Fifth beta of the PS Vita port: the game can now update itself from GitHub

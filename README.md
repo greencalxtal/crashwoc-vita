@@ -14,7 +14,7 @@ faster and easier to install.
 | ![Main menu: language selector and FPS counter](docs/images/menu.jpg) | ![Pause > Options: screen mode, frame rate, FPS counter, language](docs/images/options.jpg) |
 
 The game can be played from start to finish, with saves, music and sound. It is
-still a **beta** (v0.3.2-beta).
+still a **beta** (v0.4.0).
 
 > **No game files are included.** You need your own copy of the **USA GameCube
 > disc**.
