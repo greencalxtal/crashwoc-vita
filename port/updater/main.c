@@ -29,6 +29,7 @@
 #define UP_DIR "ux0:data/crashwoc/update"
 #define UP_RESULT UP_DIR "/result.txt"
 #define UP_VPK UP_DIR "/crashwoc.vpk"
+#define CONTINUE_KEYS PORT_UI_KEYS(PORT_UI_KEY(SCE_CTRL_CROSS, "Continue"))
 #define LOG_PATH "ux0:data/crashwoc/updater.log"
 
 static FILE *g_log;
@@ -60,12 +61,13 @@ static void launch_game(void) {
     sceKernelExitProcess(0);
 }
 
-static void frame(const char *title, const char *line1, const char *line2, int progress) {
+static void frame(int tone, const char *heading, const char *body, int progress,
+                  const struct port_ui_key *keys, int n) {
     port_ui_begin();
-    port_ui_text(60, 150, PORT_UI_TEXT, title);
-    if (line1) port_ui_text(60, 190, PORT_UI_TEXT, line1);
-    if (line2) port_ui_text(60, 230, PORT_UI_DIM, line2);
-    if (progress >= 0) port_ui_progress(60, 300, 840, 24, (uint64_t)progress, 100);
+    port_ui_heading(tone, heading);
+    if (body) port_ui_body(body);
+    if (progress >= 0) port_ui_progress((uint64_t)progress, 100, NULL, NULL);
+    port_ui_footer(keys, n);
     port_ui_end();
 }
 
@@ -79,7 +81,7 @@ int main(int argc, char **argv) {
     mkdir(UP_DIR, 0777);
 
     if (port_ui_open() != 0) log_line("no screen");
-    frame("Installing the update...", "Please do not power off the console.", NULL, 20);
+    frame(PORT_UI_NORMAL, "Installing the update", "Please do not power off the console.", 20, NULL, 0);
 
     /* the game has exited; make sure nothing else holds the package */
     sceAppMgrDestroyOtherApp();
@@ -89,10 +91,10 @@ int main(int argc, char **argv) {
     port_promote_end(0);
 
     if (rc != 0) {
-        char line[256];
+        char body[256];
         result("fail");
-        snprintf(line, sizeof(line), "The VPK is kept at %s", UP_VPK);
-        frame("The update could not be installed.", "Install it with VitaShell instead.", line, -1);
+        snprintf(body, sizeof(body), "Install it with VitaShell instead.\nThe package is kept at %s", UP_VPK);
+        frame(PORT_UI_ERROR, "The update could not be installed", body, -1, CONTINUE_KEYS);
         log_line("failure; waiting for a button");
         for (;;) {
             if (port_ui_pressed() & (SCE_CTRL_CROSS | SCE_CTRL_CIRCLE)) break;
@@ -107,8 +109,8 @@ int main(int argc, char **argv) {
         if (stat("ux0:app/" CWOC_TITLEID "/eboot.bin", &st) != 0 ||
             stat("ux0:app/" CWOC_TITLEID "/sce_sys/param.sfo", &st) != 0) {
             result("fail");
-            frame("The update could not be installed.", "Install it with VitaShell instead.",
-                  "The VPK is kept at ux0:data/crashwoc/update/crashwoc.vpk", -1);
+            frame(PORT_UI_ERROR, "The update could not be installed",
+                  "Install it with VitaShell instead.\nThe package is kept at " UP_VPK, -1, CONTINUE_KEYS);
             log_line("promote returned 0 but the game files are missing");
             for (;;) {
                 if (port_ui_pressed() & (SCE_CTRL_CROSS | SCE_CTRL_CIRCLE)) break;
@@ -119,7 +121,7 @@ int main(int argc, char **argv) {
     }
 
     result("ok");
-    frame("Update installed.", "Starting the game...", NULL, 100);
+    frame(PORT_UI_OK, "Update installed", "Starting the game...", 100, NULL, 0);
     log_line("success");
     sceKernelDelayThread(1500 * 1000);
     launch_game();

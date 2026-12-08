@@ -372,11 +372,13 @@ static int sfo_title_id(const char *path, char *out, size_t size) {
 }
 
 /* ---- UI helpers ---- */
-static void show_status(const char *title, const char *body, const char *keys) {
+#define CONTINUE_KEY PORT_UI_KEYS(PORT_UI_KEY(SCE_CTRL_CIRCLE, "Continue"))
+#define CANCEL_KEY PORT_UI_KEYS(PORT_UI_KEY(SCE_CTRL_CIRCLE, "Cancel"))
+
+static void show_status(const char *heading, const char *body) {
     port_ui_begin();
-    port_ui_text(60, 150, PORT_UI_TEXT, title);
-    if (body) port_ui_text(60, 190, PORT_UI_TEXT, body);
-    if (keys) port_ui_text(60, 480, PORT_UI_DIM, keys);
+    port_ui_heading(PORT_UI_NORMAL, heading);
+    if (body) port_ui_body(body);
     port_ui_end();
 }
 
@@ -416,11 +418,10 @@ static int xfer_cb(void *userdata, curl_off_t dltotal, curl_off_t dlnow, curl_of
              (unsigned long long)(d->got / 100000 % 10), (unsigned long long)(d->total / 1000000),
              (unsigned long long)(d->total / 100000 % 10));
     port_ui_begin();
-    port_ui_text(60, 150, PORT_UI_TEXT, "Downloading the update...");
-    port_ui_text(60, 190, PORT_UI_TEXT, d->tag);
-    port_ui_progress(60, 268, 840, 28, d->got, d->total ? d->total : 1);
-    port_ui_text(60, 340, PORT_UI_TEXT, s);
-    port_ui_text(60, 480, PORT_UI_DIM, "O: cancel");
+    port_ui_heading(PORT_UI_NORMAL, "Downloading the update");
+    port_ui_body(d->tag);
+    port_ui_progress(d->got, d->total ? d->total : 1, s, NULL);
+    port_ui_footer(CANCEL_KEY);
     port_ui_end();
     if (port_ui_pressed() & SCE_CTRL_CIRCLE) d->cancel = 1;
     return d->cancel ? 1 : 0;
@@ -473,7 +474,8 @@ static int download_vpk(const char *tag) {
     log_http("VPK", url, (int)rc, code);
     if (ret != 0) {
         remove(UP_PART);
-        port_ui_message(err, "O: continue without updating", SCE_CTRL_CIRCLE);
+        port_ui_message(PORT_UI_ERROR, "Update not installed", err,
+                        PORT_UI_KEYS(PORT_UI_KEY(SCE_CTRL_CIRCLE, "Continue without updating")));
     }
     return ret;
 }
@@ -634,9 +636,9 @@ static int extract_vpk(const char *vpk) {
         done++;
         if (done % 16 == 0) {
             port_ui_begin();
-            port_ui_text(60, 150, PORT_UI_TEXT, "Preparing the update...");
-            port_ui_progress(60, 268, 840, 28, done, count ? count : 1);
-            port_ui_text(60, 480, PORT_UI_DIM, "O: cancel");
+            port_ui_heading(PORT_UI_NORMAL, "Preparing the update...");
+            port_ui_progress(done, count ? count : 1, NULL, NULL);
+            port_ui_footer(CANCEL_KEY);
             port_ui_end();
             if (port_ui_pressed() & SCE_CTRL_CIRCLE) { rc = -9; break; }
         }
@@ -738,14 +740,15 @@ static void update_offer(const char *tag, const char *local) {
     char err[256];
 
     snprintf(body, sizeof(body),
-             "A new version of the game is available.\n\n"
-             "Installed: %s\n"
-             "New:       %s\n\n"
+             "Installed version: %s\n"
+             "New version: %s\n\n"
              "The game will close, install the update and start again.\n"
              "Your saves and game files are kept.",
              local, tag);
-    b = port_ui_message(body, "X: update now     O: not now     SELECT: skip this version",
-                        SCE_CTRL_CROSS | SCE_CTRL_CIRCLE | SCE_CTRL_SELECT);
+    b = port_ui_message(PORT_UI_OK, "A new version is available", body,
+                        PORT_UI_KEYS(PORT_UI_KEY(SCE_CTRL_CROSS, "Update now"),
+                                     PORT_UI_KEY(SCE_CTRL_CIRCLE, "Not now"),
+                                     PORT_UI_KEY(SCE_CTRL_SELECT, "Skip this version")));
     if (b & SCE_CTRL_CIRCLE) {
         port_log("update: the player said not now");
         return;
@@ -760,9 +763,10 @@ static void update_offer(const char *tag, const char *local) {
         uint64_t max = 0, free_space = 0;
         if (sceAppMgrGetDevInfo("ux0:", &max, &free_space) >= 0 && free_space < UP_NEED) {
             port_log("update: %llu bytes free, %u needed", (unsigned long long)free_space, (unsigned)UP_NEED);
-            port_ui_message("There is not enough free space on ux0: for the update.\n\n"
-                            "Free some space and try again from VitaShell.",
-                            "O: continue", SCE_CTRL_CIRCLE);
+            port_ui_message(PORT_UI_ERROR, "Not enough free space",
+                            "ux0: needs more free space for the update.\n"
+                            "Free some space, then start the game again to retry.",
+                            CONTINUE_KEY);
             return;
         }
     }
@@ -775,35 +779,37 @@ static void update_offer(const char *tag, const char *local) {
         snprintf(url, sizeof(url), "https://github.com/" CWOC_REPO "/releases/download/%s/SHA256SUMS.txt", tag);
         if (fetch_mem(url, &sums, &sums_len, &status) != 0) {
             log_http("SHA256SUMS", url, -1, status);
-            port_ui_message("The update could not be checked (no checksum file).\n\nO: continue",
-                            "O: continue", SCE_CTRL_CIRCLE);
+            port_ui_message(PORT_UI_ERROR, "Update not installed",
+                            "The update could not be checked: the release has no checksum file.",
+                            CONTINUE_KEY);
             remove(UP_VPK);
             return;
         }
     }
     if (!port_sha256sums_lookup(sums, sums_len, "crashwoc.vpk", expected)) {
         free(sums);
-        port_ui_message("The update could not be checked (the checksum file does not\n"
-                        "list crashwoc.vpk).\n\nO: continue", "O: continue", SCE_CTRL_CIRCLE);
+        port_ui_message(PORT_UI_ERROR, "Update not installed",
+                        "The update could not be checked: the checksum file does not list crashwoc.vpk.",
+                        CONTINUE_KEY);
         remove(UP_VPK);
         return;
     }
     free(sums);
     if (sha256_file(UP_VPK, got) != 0 || strcasecmp(got, expected) != 0) {
         port_log("update: checksum mismatch: expected %s, got %s", expected, got);
-        port_ui_message("The download is damaged (checksum mismatch).\n"
-                        "Nothing was installed. Try again later.\n\nO: continue",
-                        "O: continue", SCE_CTRL_CIRCLE);
+        port_ui_message(PORT_UI_ERROR, "The download is damaged",
+                        "The file does not match its checksum. Nothing was installed.\nTry again later.",
+                        CONTINUE_KEY);
         remove(UP_VPK);
         return;
     }
     port_log("update: checksum ok (%s)", got);
 
-    show_status("Preparing the update...", NULL, NULL);
+    show_status("Preparing the update...", NULL);
     if (extract_vpk(UP_VPK) != 0) {
-        port_ui_message("The update package could not be unpacked.\n"
-                        "The VPK is kept at:\n" UP_VPK "\n\nO: continue",
-                        "O: continue", SCE_CTRL_CIRCLE);
+        port_ui_message(PORT_UI_ERROR, "The update could not be unpacked",
+                        "The package is kept at " UP_VPK ", install it with VitaShell.",
+                        CONTINUE_KEY);
         return;
     }
 
@@ -812,8 +818,8 @@ static void update_offer(const char *tag, const char *local) {
         char id[16] = "";
         if (sfo_title_id(PROMOTE_DIR "/sce_sys/param.sfo", id, sizeof(id)) != 0 || strcmp(id, CWOC_TITLEID) != 0) {
             port_log("update: wrong title in the update: '%s'", id);
-            port_ui_message("The update package is not for this game.\nNothing was installed.\n\nO: continue",
-                            "O: continue", SCE_CTRL_CIRCLE);
+            port_ui_message(PORT_UI_ERROR, "Not the update for this game",
+                            "The package is for another title. Nothing was installed.", CONTINUE_KEY);
             remove_tree(PROMOTE_DIR);
             remove(UP_VPK);
             return;
@@ -828,28 +834,27 @@ static void update_offer(const char *tag, const char *local) {
                             PROMOTE_DIR "/sce_sys/package/head.bin", CWOC_TITLEID, err, sizeof(err));
         if (rc != 0) {
             port_log("update: head.bin for the game: %s", err);
-            port_ui_message("The update could not be prepared (package header).\n"
-                            "The VPK is kept at:\n" UP_VPK "\n\nO: continue",
-                            "O: continue", SCE_CTRL_CIRCLE);
+            port_ui_message(PORT_UI_ERROR, "The update could not be prepared",
+                            "The package header could not be made.\nThe package is kept at " UP_VPK ".",
+                            CONTINUE_KEY);
             remove_tree(PROMOTE_DIR);
             return;
         }
     }
 
-    show_status("Preparing the updater...", "Please do not power off the console.", NULL);
+    show_status("Preparing the updater...", "Please do not power off the console.");
     if (install_updater() != 0) {
-        port_ui_message("The updater could not be installed.\n"
-                        "You can still install the update with VitaShell:\n" UP_VPK "\n\nO: continue",
-                        "O: continue", SCE_CTRL_CIRCLE);
+        port_ui_message(PORT_UI_ERROR, "The updater could not be installed",
+                        "You can still install the update with VitaShell:\n" UP_VPK,
+                        CONTINUE_KEY);
         return;
     }
 
     /* the updater does the promote while this game is not running */
     if (launch_updater(tag) < 0) {
         if (port_ui_open() == 0) {
-            port_ui_message("The updater could not be started.\n"
-                            "Install the update with VitaShell:\n" UP_VPK "\n\nO: continue",
-                            "O: continue", SCE_CTRL_CIRCLE);
+            port_ui_message(PORT_UI_ERROR, "The updater could not be started",
+                            "Install the update with VitaShell:\n" UP_VPK, CONTINUE_KEY);
         }
     }
 }
